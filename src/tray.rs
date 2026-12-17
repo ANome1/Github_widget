@@ -73,7 +73,7 @@ impl Tray {
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .with_tooltip("Contributions")
-            .with_icon(grid_icon()?)
+            .with_icon(Icon::from_resource(1, Some((32, 32))).map_err(|e| e.to_string())?)
             .build()
             .map_err(|e| e.to_string())?;
 
@@ -101,20 +101,4 @@ impl Tray {
     pub fn set_autostart(&self, value: bool) {
         self.autostart.set_checked(value);
     }
-}
-
-fn grid_icon() -> Result<Icon, String> {
-    const SIZE: usize = 32;
-    const ALPHAS: [[u8; 3]; 3] = [[90, 255, 140], [255, 60, 200], [140, 200, 255]];
-    let mut rgba = vec![0u8; SIZE * SIZE * 4];
-    for y in 1..SIZE {
-        for x in 1..SIZE {
-            let (cx, cy) = ((x - 1) / 11, (y - 1) / 11);
-            if cx < 3 && cy < 3 && (x - 1) % 11 < 8 && (y - 1) % 11 < 8 {
-                let i = (y * SIZE + x) * 4;
-                rgba[i..i + 4].copy_from_slice(&[255, 255, 255, ALPHAS[cy][cx]]);
-            }
-        }
-    }
-    Icon::from_rgba(rgba, SIZE as u32, SIZE as u32).map_err(|e| e.to_string())
 }
