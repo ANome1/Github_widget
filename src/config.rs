@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use eframe::egui::{Pos2, Vec2};
 use serde::{Deserialize, Serialize};
 
+use crate::journal;
 use crate::style;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -19,7 +20,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        let size = style::window_size(15);
+        let size = style::window_size(style::DEFAULT_WEEKS);
         Self {
             x: None,
             y: None,
@@ -32,11 +33,21 @@ impl Default for Config {
 
 impl Config {
     pub fn load() -> Self {
-        path()
-            .and_then(|p| fs::read_to_string(p).ok())
-            .and_then(|text| serde_json::from_str::<Config>(&text).ok())
-            .unwrap_or_default()
-            .sanitized()
+        let Some(path) = path() else {
+            return Self::default();
+        };
+        let config = match fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
+                journal::error("config illisible, valeurs par défaut", error);
+                Self::default()
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Self::default(),
+            Err(error) => {
+                journal::error("config non lue, valeurs par défaut", error);
+                Self::default()
+            }
+        };
+        config.sanitized()
     }
 
     pub fn save(&self) -> io::Result<()> {
@@ -46,9 +57,9 @@ impl Config {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
-        let tmp = path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_string_pretty(self)?)?;
-        fs::rename(tmp, path)
+        let staging = path.with_extension("json.tmp");
+        fs::write(&staging, serde_json::to_string_pretty(self)?)?;
+        fs::rename(staging, path)
     }
 
     pub fn size(&self) -> Vec2 {
@@ -82,4 +93,49 @@ impl Config {
 fn path() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
     Some(PathBuf::from(appdata).join("contrib-widget").join("config.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn out_of_range_size_falls_back_to_default() {
+        let config = Config {
+            width: 50_000.0,
+            height: f32::NAN,
+            ..Config::default()
+        }
+        .sanitized();
+        assert_eq!(config.size(), Config::default().size());
+    }
+
+    #[test]
+    fn half_known_position_is_dropped() {
+        let config = Config {
+            x: Some(120.0),
+            y: None,
+            ..Config::default()
+        }
+        .sanitized();
+        assert_eq!(config.position(), None);
+    }
+
+    #[test]
+    fn valid_position_is_kept() {
+        let config = Config {
+            x: Some(-1200.0),
+            y: Some(300.0),
+            ..Config::default()
+        }
+        .sanitized();
+        assert_eq!(config.position(), Some(Pos2::new(-1200.0, 300.0)));
+    }
+
+    #[test]
+    fn missing_fields_use_defaults() {
+        let config: Config = serde_json::from_str(r#"{ "locked": true }"#).unwrap();
+        assert!(config.locked);
+        assert_eq!(config.size(), Config::default().size());
+    }
 }

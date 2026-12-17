@@ -3,13 +3,14 @@ use std::sync::mpsc::TryRecvError;
 use chrono::Datelike;
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, ResizeDirection, Sense, Stroke,
-    StrokeKind, TextEdit, Vec2, ViewportCommand,
+    StrokeKind, TextEdit, TextFormat, Vec2, ViewportCommand, text::LayoutJob,
 };
 
 use crate::autostart;
 use crate::config::Config;
 use crate::data::{self, Calendar, Day, Level};
 use crate::github::FetchError;
+use crate::journal;
 use crate::secrets;
 use crate::style::{self, Layout};
 use crate::tray::Tray;
@@ -45,7 +46,7 @@ impl WidgetApp {
         let tray = match Tray::new(ctx, config.locked, autostart::is_enabled()) {
             Ok(tray) => Some(tray),
             Err(error) => {
-                eprintln!("icône de notification indisponible : {error}");
+                journal::error("icône de notification indisponible", error);
                 None
             }
         };
@@ -64,8 +65,12 @@ impl WidgetApp {
             return app;
         }
         match secrets::load() {
-            Some(token) => app.start(token, ctx),
-            None => app.ask_token(None),
+            Ok(Some(token)) => app.start(token, ctx),
+            Ok(None) => app.ask_token(None),
+            Err(error) => {
+                journal::error("jeton illisible", &error);
+                app.ask_token(Some("Coffre Windows inaccessible, recolle ton jeton".into()));
+            }
         }
         app
     }
@@ -94,7 +99,7 @@ impl WidgetApp {
                     }
                 }
                 Ok(Msg::Failed(FetchError::Unauthorized)) => {
-                    secrets::forget();
+                    self.forget_token();
                     self.ask_token(Some(FetchError::Unauthorized.to_string()));
                     return;
                 }
@@ -128,18 +133,24 @@ impl WidgetApp {
             Action::ToggleAutostart => {
                 let wanted = !autostart::is_enabled();
                 if let Err(error) = autostart::set(wanted) {
-                    eprintln!("démarrage automatique non modifié : {error}");
+                    journal::error("démarrage automatique non modifié", error);
                 }
                 if let Some(tray) = &self.tray {
                     tray.set_autostart(autostart::is_enabled());
                 }
             }
             Action::ChangeToken => {
-                secrets::forget();
+                self.forget_token();
                 self.ask_token(None);
                 self.set_visible(true, ctx);
             }
             Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+        }
+    }
+
+    fn forget_token(&self) {
+        if let Err(error) = secrets::forget() {
+            journal::error("jeton non supprimé du coffre", error);
         }
     }
 
@@ -173,7 +184,7 @@ impl WidgetApp {
 
     fn save_config(&self) {
         if let Err(error) = self.config.save() {
-            eprintln!("config non enregistrée : {error}");
+            journal::error("config non enregistrée", error);
         }
     }
 
@@ -213,25 +224,25 @@ impl eframe::App for WidgetApp {
         let has_worker = self.worker.is_some();
         let autostart_on = autostart::is_enabled();
         panel_resp.context_menu(|ui| {
-            let mut item = |ui: &mut egui::Ui, label: &str, action: Action| {
+            let mut add = |ui: &mut egui::Ui, label: &str, action: Action| {
                 if ui.button(label).clicked() {
                     actions.push(action);
                 }
             };
             if has_worker {
-                item(ui, "Rafraîchir", Action::Refresh);
+                add(ui, "Rafraîchir", Action::Refresh);
             }
             let lock_label = if locked { "Déverrouiller" } else { "Verrouiller la position" };
-            item(ui, lock_label, Action::ToggleLock);
+            add(ui, lock_label, Action::ToggleLock);
             let autostart_label = if autostart_on {
                 "Ne plus démarrer avec Windows"
             } else {
                 "Démarrer avec Windows"
             };
-            item(ui, autostart_label, Action::ToggleAutostart);
-            item(ui, "Changer de jeton", Action::ChangeToken);
-            item(ui, "Masquer", Action::ToggleVisible);
-            item(ui, "Quitter", Action::Quit);
+            add(ui, autostart_label, Action::ToggleAutostart);
+            add(ui, "Changer de jeton", Action::ChangeToken);
+            add(ui, "Masquer", Action::ToggleVisible);
+            add(ui, "Quitter", Action::Quit);
         });
 
         let radius = layout.panel_radius(panel.height());
@@ -339,14 +350,14 @@ fn draw_problem(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, text: &
 fn resize_grip(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, radius: f32) {
     let inset = radius * 0.29 + 6.0;
     let center = panel.max - Vec2::splat(inset);
-    let resp = ui
+    let grip = ui
         .allocate_rect(Rect::from_center_size(center, Vec2::splat(18.0)), Sense::drag())
         .on_hover_cursor(CursorIcon::ResizeNwSe);
-    let color = Color32::from_white_alpha(if resp.hovered() { 200 } else { 110 });
+    let color = Color32::from_white_alpha(if grip.hovered() { 200 } else { 110 });
     let stroke = Stroke::new(1.5, color);
     painter.line_segment([center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)], stroke);
     painter.line_segment([center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)], stroke);
-    if resp.drag_started_by(egui::PointerButton::Primary) {
+    if grip.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
     }
@@ -360,19 +371,24 @@ fn token_form(
     error: Option<&str>,
 ) -> Option<String> {
     let dim = Color32::from_white_alpha(150);
-    painter.text(
-        content.left_top(),
-        Align2::LEFT_TOP,
-        "J E T O N   G I T H U B",
-        FontId::proportional(11.0),
-        Color32::from_white_alpha(220),
+    let mut title = LayoutJob::default();
+    title.append(
+        "JETON GITHUB",
+        0.0,
+        TextFormat {
+            font_id: FontId::proportional(11.0),
+            color: Color32::from_white_alpha(220),
+            extra_letter_spacing: 3.0,
+            ..Default::default()
+        },
     );
+    painter.galley(content.left_top(), painter.layout_job(title), Color32::WHITE);
 
     let field = Rect::from_min_size(
         content.left_top() + Vec2::new(0.0, 26.0),
         Vec2::new(content.width(), 26.0),
     );
-    let resp = ui.put(
+    let field_resp = ui.put(
         field,
         TextEdit::singleline(input)
             .password(true)
@@ -398,7 +414,7 @@ fn token_form(
     }
 
     let token = input.trim();
-    if resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !token.is_empty() {
+    if field_resp.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !token.is_empty() {
         return Some(token.to_owned());
     }
     None
@@ -414,5 +430,26 @@ fn tooltip_text(day: &Day) -> String {
         0 => format!("Aucune contribution le {date}"),
         1 => format!("1 contribution le {date}"),
         n => format!("{n} contributions le {date}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    fn day(count: u32) -> Day {
+        Day {
+            date: NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
+            count,
+            level: Level::None,
+        }
+    }
+
+    #[test]
+    fn tooltip_handles_zero_one_and_many() {
+        assert_eq!(tooltip_text(&day(0)), "Aucune contribution le 3 déc.");
+        assert_eq!(tooltip_text(&day(1)), "1 contribution le 3 déc.");
+        assert_eq!(tooltip_text(&day(12)), "12 contributions le 3 déc.");
     }
 }

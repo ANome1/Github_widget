@@ -19,14 +19,21 @@ pub enum FetchError {
     Api(String),
 }
 
+impl FetchError {
+    pub fn detail(&self) -> &str {
+        match self {
+            FetchError::Unauthorized => "HTTP 401",
+            FetchError::Network(detail) | FetchError::Api(detail) => detail,
+        }
+    }
+}
+
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FetchError::Unauthorized => write!(f, "Jeton refusé par GitHub"),
-            FetchError::Network(detail) => {
-                write!(f, "Hors ligne, nouvel essai dans 1 min ({detail})")
-            }
-            FetchError::Api(detail) => write!(f, "Réponse inattendue de GitHub ({detail})"),
+            FetchError::Network(_) => write!(f, "GitHub injoignable, nouvel essai automatique"),
+            FetchError::Api(_) => write!(f, "Réponse de GitHub illisible, nouvel essai automatique"),
         }
     }
 }
@@ -157,4 +164,38 @@ struct RawDay {
     date: NaiveDate,
     contribution_count: u32,
     contribution_level: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_github_level_maps_to_its_own_level() {
+        assert_eq!(parse_level("NONE"), Level::None);
+        assert_eq!(parse_level("FIRST_QUARTILE"), Level::First);
+        assert_eq!(parse_level("SECOND_QUARTILE"), Level::Second);
+        assert_eq!(parse_level("THIRD_QUARTILE"), Level::Third);
+        assert_eq!(parse_level("FOURTH_QUARTILE"), Level::Fourth);
+    }
+
+    #[test]
+    fn unknown_level_is_shown_as_empty() {
+        assert_eq!(parse_level("FIFTH_QUARTILE"), Level::None);
+        assert_eq!(parse_level(""), Level::None);
+    }
+
+    #[test]
+    fn graphql_payload_is_parsed_into_days() {
+        let payload = r#"{"data":{"viewer":{"contributionsCollection":{"contributionCalendar":{"weeks":[
+            {"contributionDays":[{"date":"2026-12-13","contributionCount":0,"contributionLevel":"NONE"},
+                                 {"date":"2026-12-14","contributionCount":7,"contributionLevel":"THIRD_QUARTILE"}]}
+        ]}}}}}"#;
+        let response: GraphQlResponse = serde_json::from_str(payload).unwrap();
+        let weeks = response.data.unwrap().viewer.contributions_collection.contribution_calendar.weeks;
+        let day = &weeks[0].contribution_days[1];
+        assert_eq!(day.date, NaiveDate::from_ymd_opt(2026, 12, 14).unwrap());
+        assert_eq!(day.contribution_count, 7);
+        assert_eq!(parse_level(&day.contribution_level), Level::Third);
+    }
 }

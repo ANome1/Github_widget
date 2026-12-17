@@ -38,6 +38,7 @@ pub fn window_size(weeks: usize) -> Vec2 {
     )
 }
 
+pub const DEFAULT_WEEKS: usize = 15;
 pub const MAX_WEEKS: usize = 53;
 pub const MIN_SIZE: Vec2 = Vec2::new(120.0, 80.0);
 pub const MAX_SIZE: Vec2 = Vec2::new(2400.0, 640.0);
@@ -76,5 +77,40 @@ impl Layout {
 
     pub fn panel_radius(&self, height: f32) -> f32 {
         (PANEL_RADIUS as f32 * self.scale).min(height / 2.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_window_fits_default_weeks_at_scale_one() {
+        let layout = Layout::fit(window_size(DEFAULT_WEEKS));
+        assert_eq!(layout.weeks, DEFAULT_WEEKS);
+        assert!((layout.scale - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn taller_window_scales_cells_up() {
+        let base = window_size(DEFAULT_WEEKS);
+        let layout = Layout::fit(Vec2::new(base.x * 2.0, base.y * 2.0));
+        assert!((layout.scale - 2.0).abs() < 1e-4);
+        assert_eq!(layout.weeks, DEFAULT_WEEKS);
+    }
+
+    #[test]
+    fn weeks_are_clamped_between_one_and_a_year() {
+        assert_eq!(Layout::fit(Vec2::new(10.0, 158.0)).weeks, 1);
+        assert_eq!(Layout::fit(Vec2::new(10_000.0, 158.0)).weeks, MAX_WEEKS);
+    }
+
+    #[test]
+    fn grid_is_centered_horizontally() {
+        let size = Vec2::new(window_size(DEFAULT_WEEKS).x + 7.0, window_size(1).y);
+        let layout = Layout::fit(size);
+        let grid_width = layout.weeks as f32 * layout.step() - GAP * layout.scale;
+        let right_margin = size.x - layout.origin.x - grid_width;
+        assert!((layout.origin.x - right_margin).abs() < 1e-3);
     }
 }

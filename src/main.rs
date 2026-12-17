@@ -5,6 +5,7 @@ mod autostart;
 mod config;
 mod data;
 mod github;
+mod journal;
 mod secrets;
 mod single_instance;
 mod style;
@@ -18,7 +19,7 @@ fn main() -> eframe::Result {
         return Ok(());
     };
     if let Err(error) = secrets::init() {
-        eprintln!("coffre Windows indisponible : {error}");
+        journal::error("coffre Windows indisponible", error);
     }
 
     let config = config::Config::load();

@@ -6,9 +6,10 @@ use eframe::egui;
 
 use crate::data::Calendar;
 use crate::github::{Client, FetchError};
+use crate::journal;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(30 * 60);
-const RETRY_AFTER: Duration = Duration::from_secs(60);
+const FIRST_RETRY: Duration = Duration::from_secs(60);
 
 pub enum Msg {
     Loaded(Calendar),
@@ -27,15 +28,22 @@ impl Worker {
 
         thread::spawn(move || {
             let client = Client::new();
+            let mut retry = FIRST_RETRY;
             loop {
-                let result = client.fetch_calendar(&token, weeks);
-                let wait = if result.is_ok() { REFRESH_EVERY } else { RETRY_AFTER };
-                let stop = matches!(result, Err(FetchError::Unauthorized));
-                let msg = match result {
-                    Ok(calendar) => Msg::Loaded(calendar),
-                    Err(error) => Msg::Failed(error),
+                let (message, wait) = match client.fetch_calendar(&token, weeks) {
+                    Ok(calendar) => {
+                        retry = FIRST_RETRY;
+                        (Msg::Loaded(calendar), REFRESH_EVERY)
+                    }
+                    Err(error) => {
+                        journal::error("rafraîchissement", error.detail());
+                        let wait = retry;
+                        retry = (retry * 2).min(REFRESH_EVERY);
+                        (Msg::Failed(error), wait)
+                    }
                 };
-                if tx.send(msg).is_err() {
+                let stop = matches!(message, Msg::Failed(FetchError::Unauthorized));
+                if tx.send(message).is_err() {
                     break;
                 }
                 ctx.request_repaint();

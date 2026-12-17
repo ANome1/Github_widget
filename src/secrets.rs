@@ -9,16 +9,21 @@ pub fn init() -> Result<(), Error> {
     Ok(())
 }
 
-pub fn load() -> Option<String> {
-    Entry::new(SERVICE, USER).ok()?.get_password().ok()
+pub fn load() -> Result<Option<String>, Error> {
+    match Entry::new(SERVICE, USER)?.get_password() {
+        Ok(token) => Ok(Some(token)),
+        Err(Error::NoEntry) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 pub fn save(token: &str) -> Result<(), Error> {
     Entry::new(SERVICE, USER)?.set_password(token)
 }
 
-pub fn forget() {
-    if let Ok(entry) = Entry::new(SERVICE, USER) {
-        let _ = entry.delete_credential();
+pub fn forget() -> Result<(), Error> {
+    match Entry::new(SERVICE, USER)?.delete_credential() {
+        Ok(()) | Err(Error::NoEntry) => Ok(()),
+        Err(error) => Err(error),
     }
 }
