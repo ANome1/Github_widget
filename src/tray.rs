@@ -2,13 +2,17 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
-use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use tray_icon::menu::{
+    CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
+};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::app::Action;
 
 pub struct Tray {
     _icon: TrayIcon,
+    menu: Menu,
     rx: Receiver<Action>,
     visible: CheckMenuItem,
     locked: CheckMenuItem,
@@ -70,7 +74,7 @@ impl Tray {
         }));
 
         let icon = TrayIconBuilder::new()
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)
             .with_tooltip("Contributions")
             .with_icon(Icon::from_resource(1, Some((32, 32))).map_err(|e| e.to_string())?)
@@ -79,11 +83,18 @@ impl Tray {
 
         Ok(Self {
             _icon: icon,
+            menu,
             rx,
             visible: visible_item,
             locked: locked_item,
             autostart: autostart_item,
         })
+    }
+
+    pub fn show_menu(&self, window: &impl HasWindowHandle) {
+        if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) {
+            unsafe { self.menu.show_context_menu_for_hwnd(handle.hwnd.get(), None) };
+        }
     }
 
     pub fn actions(&self) -> Vec<Action> {

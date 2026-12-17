@@ -227,30 +227,11 @@ impl eframe::App for WidgetApp {
         if !locked && panel_resp.drag_started_by(egui::PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        let mut actions = Vec::new();
-        let has_worker = self.worker.is_some();
-        let autostart_on = autostart::is_enabled();
-        panel_resp.context_menu(|ui| {
-            let mut add = |ui: &mut egui::Ui, label: &str, action: Action| {
-                if ui.button(label).clicked() {
-                    actions.push(action);
-                }
-            };
-            if has_worker {
-                add(ui, "Rafraîchir", Action::Refresh);
-            }
-            let lock_label = if locked { "Déverrouiller" } else { "Verrouiller la position" };
-            add(ui, lock_label, Action::ToggleLock);
-            let autostart_label = if autostart_on {
-                "Ne plus démarrer avec Windows"
-            } else {
-                "Démarrer avec Windows"
-            };
-            add(ui, autostart_label, Action::ToggleAutostart);
-            add(ui, "Changer de jeton", Action::ChangeToken);
-            add(ui, "Masquer", Action::ToggleVisible);
-            add(ui, "Quitter", Action::Quit);
-        });
+        if panel_resp.secondary_clicked()
+            && let Some(tray) = &self.tray
+        {
+            tray.show_menu(frame);
+        }
 
         let radius = layout.panel_radius(panel.height());
         painter.rect_filled(panel, radius, style::PANEL_FILL);
@@ -283,9 +264,6 @@ impl eframe::App for WidgetApp {
                 Ok(()) => self.start(token, ui.ctx()),
                 Err(error) => self.ask_token(Some(format!("Coffre Windows : {error}"))),
             }
-        }
-        for action in actions {
-            self.apply(action, ui.ctx());
         }
     }
 
