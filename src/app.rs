@@ -10,6 +10,7 @@ use crate::autostart;
 use crate::config::Config;
 use crate::data::{self, Calendar, Day, Level};
 use crate::github::FetchError;
+use crate::borderless;
 use crate::journal;
 use crate::secrets;
 use crate::style::{self, Layout};
@@ -39,6 +40,7 @@ pub struct WidgetApp {
     config: Config,
     tray: Option<Tray>,
     visible: bool,
+    restyle: bool,
 }
 
 impl WidgetApp {
@@ -56,6 +58,7 @@ impl WidgetApp {
             config,
             tray,
             visible: true,
+            restyle: true,
         };
         if std::env::var_os("CONTRIB_DEMO").is_some() {
             app.state = State::Ready {
@@ -125,6 +128,7 @@ impl WidgetApp {
             Action::ToggleLock => {
                 self.config.locked = !self.config.locked;
                 ctx.send_viewport_cmd(ViewportCommand::Resizable(!self.config.locked));
+                self.restyle = true;
                 self.save_config();
                 if let Some(tray) = &self.tray {
                     tray.set_locked(self.config.locked);
@@ -208,7 +212,10 @@ impl eframe::App for WidgetApp {
         }
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if std::mem::take(&mut self.restyle) {
+            borderless::apply(frame);
+        }
         self.remember_window(ui.ctx());
 
         let panel = ui.max_rect();

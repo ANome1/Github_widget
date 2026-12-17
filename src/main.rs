@@ -50,7 +50,6 @@ fn main() -> eframe::Result {
         },
         Box::new(|cc| {
             cc.egui_ctx.set_theme(egui::Theme::Dark);
-            borderless::apply(cc);
             Ok(Box::new(app::WidgetApp::new(&cc.egui_ctx, config)))
         }),
     )
