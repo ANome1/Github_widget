@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod config;
 mod data;
 mod github;
 mod secrets;
@@ -14,24 +15,30 @@ fn main() -> eframe::Result {
         eprintln!("coffre Windows indisponible : {error}");
     }
 
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Contributions")
-            .with_inner_size(style::window_size(style::WEEKS))
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_resizable(false)
-            .with_taskbar(false)
-            .with_window_level(WindowLevel::AlwaysOnBottom),
-        ..Default::default()
-    };
+    let config = config::Config::load();
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Contributions")
+        .with_inner_size(config.size())
+        .with_min_inner_size(style::MIN_SIZE)
+        .with_max_inner_size(style::MAX_SIZE)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_resizable(!config.locked)
+        .with_taskbar(false)
+        .with_window_level(WindowLevel::AlwaysOnBottom);
+    if let Some(position) = config.position() {
+        viewport = viewport.with_position(position);
+    }
 
     eframe::run_native(
         "contrib-widget",
-        options,
+        eframe::NativeOptions {
+            viewport,
+            ..Default::default()
+        },
         Box::new(|cc| {
             cc.egui_ctx.set_theme(egui::Theme::Dark);
-            Ok(Box::new(app::WidgetApp::new(&cc.egui_ctx)))
+            Ok(Box::new(app::WidgetApp::new(&cc.egui_ctx, config)))
         }),
     )
 }

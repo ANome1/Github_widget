@@ -2,14 +2,15 @@ use std::sync::mpsc::TryRecvError;
 
 use chrono::Datelike;
 use eframe::egui::{
-    self, Align2, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, StrokeKind, TextEdit, Vec2,
-    ViewportCommand,
+    self, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, ResizeDirection, Sense, Stroke,
+    StrokeKind, TextEdit, Vec2, ViewportCommand,
 };
 
+use crate::config::Config;
 use crate::data::{self, Calendar, Day, Level};
 use crate::github::FetchError;
 use crate::secrets;
-use crate::style;
+use crate::style::{self, Layout};
 use crate::worker::{Msg, Worker};
 
 enum State {
@@ -22,22 +23,25 @@ enum State {
 pub struct WidgetApp {
     state: State,
     worker: Option<Worker>,
+    config: Config,
 }
 
 impl WidgetApp {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(ctx: &egui::Context, config: Config) -> Self {
         if std::env::var_os("CONTRIB_DEMO").is_some() {
             return Self {
                 state: State::Ready {
-                    calendar: data::demo_calendar(style::WEEKS),
+                    calendar: data::demo_calendar(style::MAX_WEEKS),
                     problem: None,
                 },
                 worker: None,
+                config,
             };
         }
         let mut app = Self {
             state: State::Loading,
             worker: None,
+            config,
         };
         match secrets::load() {
             Some(token) => app.start(token, ctx),
@@ -47,7 +51,7 @@ impl WidgetApp {
     }
 
     fn start(&mut self, token: String, ctx: &egui::Context) {
-        self.worker = Some(Worker::spawn(token, style::WEEKS, ctx.clone()));
+        self.worker = Some(Worker::spawn(token, style::MAX_WEEKS, ctx.clone()));
         self.state = State::Loading;
     }
 
@@ -85,6 +89,32 @@ impl WidgetApp {
         }
     }
 
+    fn remember_window(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.pointer.any_down()) {
+            return;
+        }
+        let (outer, inner) = ctx.input(|i| (i.viewport().outer_rect, i.viewport().inner_rect));
+        let mut next = self.config.clone();
+        if let Some(outer) = outer {
+            next.x = Some(outer.min.x.round());
+            next.y = Some(outer.min.y.round());
+        }
+        if let Some(inner) = inner {
+            next.width = inner.width().round();
+            next.height = inner.height().round();
+        }
+        if next != self.config {
+            self.config = next;
+            self.save_config();
+        }
+    }
+
+    fn save_config(&self) {
+        if let Err(error) = self.config.save() {
+            eprintln!("config non enregistrée : {error}");
+        }
+    }
+
     fn mark_problem(&mut self, text: String) {
         self.state = match std::mem::replace(&mut self.state, State::Loading) {
             State::Ready { calendar, .. } => State::Ready {
@@ -99,20 +129,28 @@ impl WidgetApp {
 impl eframe::App for WidgetApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll();
+        self.remember_window(ui.ctx());
 
         let panel = ui.max_rect();
+        let layout = Layout::fit(panel.size());
         let painter = ui.painter().clone();
+        let locked = self.config.locked;
 
         let panel_resp = ui.allocate_rect(panel, Sense::click_and_drag());
-        if panel_resp.drag_started_by(egui::PointerButton::Primary) {
+        if !locked && panel_resp.drag_started_by(egui::PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
         let mut refresh = false;
         let mut change_token = false;
+        let mut toggle_lock = false;
         let has_worker = self.worker.is_some();
         panel_resp.context_menu(|ui| {
             if has_worker && ui.button("Rafraîchir").clicked() {
                 refresh = true;
+            }
+            let lock_label = if locked { "Déverrouiller" } else { "Verrouiller la position" };
+            if ui.button(lock_label).clicked() {
+                toggle_lock = true;
             }
             if ui.button("Changer de jeton").clicked() {
                 change_token = true;
@@ -122,32 +160,36 @@ impl eframe::App for WidgetApp {
             }
         });
 
-        painter.rect_filled(panel, style::PANEL_RADIUS, style::PANEL_FILL);
+        let radius = layout.panel_radius(panel.height());
+        painter.rect_filled(panel, radius, style::PANEL_FILL);
         painter.rect_stroke(
             panel.shrink(0.5),
-            style::PANEL_RADIUS,
+            radius,
             Stroke::new(1.0, style::PANEL_BORDER),
             StrokeKind::Inside,
         );
 
-        let content = panel.shrink2(style::PADDING);
         let mut submitted = None;
-
         match &mut self.state {
             State::NeedToken { input, error } => {
+                let content = panel.shrink2(style::PADDING);
                 submitted = token_form(ui, &painter, content, input, error.as_deref());
             }
-            State::Loading => draw_skeleton(&painter, content.min),
+            State::Loading => draw_skeleton(&painter, panel, &layout),
             State::Ready { calendar, problem } => {
-                draw_grid(ui, &painter, content.min, calendar);
+                draw_grid(ui, &painter, panel, &layout, calendar);
                 if let Some(text) = problem {
                     draw_problem(ui, &painter, panel, text);
                 }
             }
             State::Failed(text) => {
-                draw_skeleton(&painter, content.min);
+                draw_skeleton(&painter, panel, &layout);
                 draw_problem(ui, &painter, panel, text);
             }
+        }
+
+        if !locked && panel_resp.contains_pointer() {
+            resize_grip(ui, &painter, panel, radius);
         }
 
         if let Some(token) = submitted {
@@ -161,6 +203,12 @@ impl eframe::App for WidgetApp {
                 worker.refresh();
             }
         }
+        if toggle_lock {
+            self.config.locked = !locked;
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::Resizable(!self.config.locked));
+            self.save_config();
+        }
         if change_token {
             secrets::forget();
             self.ask_token(None);
@@ -172,22 +220,31 @@ impl eframe::App for WidgetApp {
     }
 }
 
-fn cell_rect(origin: Pos2, col: usize, row: usize) -> Rect {
-    let pos = origin + Vec2::new(col as f32, row as f32) * (style::CELL + style::GAP);
-    Rect::from_min_size(pos, Vec2::splat(style::CELL))
+fn cell_rect(origin: Pos2, layout: &Layout, col: usize, row: usize) -> Rect {
+    let pos = origin + Vec2::new(col as f32, row as f32) * layout.step();
+    Rect::from_min_size(pos, Vec2::splat(layout.cell()))
 }
 
-fn draw_grid(ui: &mut egui::Ui, painter: &egui::Painter, origin: Pos2, calendar: &Calendar) {
+fn draw_grid(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    panel: Rect,
+    layout: &Layout,
+    calendar: &Calendar,
+) {
     let today = calendar.today().map(|d| d.date);
-    for (col, week) in calendar.weeks.iter().enumerate() {
+    let shown = &calendar.weeks[calendar.weeks.len().saturating_sub(layout.weeks)..];
+    let empty_cols = layout.weeks - shown.len();
+    let origin = panel.min + layout.origin;
+    for (i, week) in shown.iter().enumerate() {
         for (row, day) in week.iter().enumerate() {
-            let rect = cell_rect(origin, col, row);
-            painter.rect_filled(rect, style::CELL_RADIUS, style::level_color(day.level));
+            let rect = cell_rect(origin, layout, empty_cols + i, row);
+            painter.rect_filled(rect, layout.cell_radius(), style::level_color(day.level));
             if Some(day.date) == today {
                 painter.rect_stroke(
                     rect,
-                    style::CELL_RADIUS,
-                    Stroke::new(1.5, style::TODAY),
+                    layout.cell_radius(),
+                    Stroke::new((1.5 * layout.scale).max(1.0), style::TODAY),
                     StrokeKind::Outside,
                 );
             }
@@ -197,12 +254,13 @@ fn draw_grid(ui: &mut egui::Ui, painter: &egui::Painter, origin: Pos2, calendar:
     }
 }
 
-fn draw_skeleton(painter: &egui::Painter, origin: Pos2) {
-    for col in 0..style::WEEKS {
+fn draw_skeleton(painter: &egui::Painter, panel: Rect, layout: &Layout) {
+    let origin = panel.min + layout.origin;
+    for col in 0..layout.weeks {
         for row in 0..7 {
             painter.rect_filled(
-                cell_rect(origin, col, row),
-                style::CELL_RADIUS,
+                cell_rect(origin, layout, col, row),
+                layout.cell_radius(),
                 style::level_color(Level::None),
             );
         }
@@ -214,6 +272,22 @@ fn draw_problem(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, text: &
     painter.circle_filled(center, 3.0, style::TODAY);
     ui.allocate_rect(Rect::from_center_size(center, Vec2::splat(14.0)), Sense::hover())
         .on_hover_text(text);
+}
+
+fn resize_grip(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, radius: f32) {
+    let inset = radius * 0.29 + 6.0;
+    let center = panel.max - Vec2::splat(inset);
+    let resp = ui
+        .allocate_rect(Rect::from_center_size(center, Vec2::splat(18.0)), Sense::drag())
+        .on_hover_cursor(CursorIcon::ResizeNwSe);
+    let color = Color32::from_white_alpha(if resp.hovered() { 200 } else { 110 });
+    let stroke = Stroke::new(1.5, color);
+    painter.line_segment([center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)], stroke);
+    painter.line_segment([center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)], stroke);
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx()
+            .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
+    }
 }
 
 fn token_form(
