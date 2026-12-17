@@ -6,12 +6,24 @@ use eframe::egui::{
     StrokeKind, TextEdit, Vec2, ViewportCommand,
 };
 
+use crate::autostart;
 use crate::config::Config;
 use crate::data::{self, Calendar, Day, Level};
 use crate::github::FetchError;
 use crate::secrets;
 use crate::style::{self, Layout};
+use crate::tray::Tray;
 use crate::worker::{Msg, Worker};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Refresh,
+    ToggleVisible,
+    ToggleLock,
+    ToggleAutostart,
+    ChangeToken,
+    Quit,
+}
 
 enum State {
     NeedToken { input: String, error: Option<String> },
@@ -24,25 +36,33 @@ pub struct WidgetApp {
     state: State,
     worker: Option<Worker>,
     config: Config,
+    tray: Option<Tray>,
+    visible: bool,
 }
 
 impl WidgetApp {
     pub fn new(ctx: &egui::Context, config: Config) -> Self {
-        if std::env::var_os("CONTRIB_DEMO").is_some() {
-            return Self {
-                state: State::Ready {
-                    calendar: data::demo_calendar(style::MAX_WEEKS),
-                    problem: None,
-                },
-                worker: None,
-                config,
-            };
-        }
+        let tray = match Tray::new(ctx, config.locked, autostart::is_enabled()) {
+            Ok(tray) => Some(tray),
+            Err(error) => {
+                eprintln!("icône de notification indisponible : {error}");
+                None
+            }
+        };
         let mut app = Self {
             state: State::Loading,
             worker: None,
             config,
+            tray,
+            visible: true,
         };
+        if std::env::var_os("CONTRIB_DEMO").is_some() {
+            app.state = State::Ready {
+                calendar: data::demo_calendar(style::MAX_WEEKS),
+                problem: None,
+            };
+            return app;
+        }
         match secrets::load() {
             Some(token) => app.start(token, ctx),
             None => app.ask_token(None),
@@ -89,6 +109,48 @@ impl WidgetApp {
         }
     }
 
+    fn apply(&mut self, action: Action, ctx: &egui::Context) {
+        match action {
+            Action::Refresh => {
+                if let Some(worker) = &self.worker {
+                    worker.refresh();
+                }
+            }
+            Action::ToggleVisible => self.set_visible(!self.visible, ctx),
+            Action::ToggleLock => {
+                self.config.locked = !self.config.locked;
+                ctx.send_viewport_cmd(ViewportCommand::Resizable(!self.config.locked));
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_locked(self.config.locked);
+                }
+            }
+            Action::ToggleAutostart => {
+                let wanted = !autostart::is_enabled();
+                if let Err(error) = autostart::set(wanted) {
+                    eprintln!("démarrage automatique non modifié : {error}");
+                }
+                if let Some(tray) = &self.tray {
+                    tray.set_autostart(autostart::is_enabled());
+                }
+            }
+            Action::ChangeToken => {
+                secrets::forget();
+                self.ask_token(None);
+                self.set_visible(true, ctx);
+            }
+            Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+        }
+    }
+
+    fn set_visible(&mut self, visible: bool, ctx: &egui::Context) {
+        self.visible = visible;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(visible));
+        if let Some(tray) = &self.tray {
+            tray.set_visible(visible);
+        }
+    }
+
     fn remember_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.pointer.any_down()) {
             return;
@@ -127,8 +189,15 @@ impl WidgetApp {
 }
 
 impl eframe::App for WidgetApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll();
+        let actions = self.tray.as_ref().map(Tray::actions).unwrap_or_default();
+        for action in actions {
+            self.apply(action, ctx);
+        }
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.remember_window(ui.ctx());
 
         let panel = ui.max_rect();
@@ -140,24 +209,29 @@ impl eframe::App for WidgetApp {
         if !locked && panel_resp.drag_started_by(egui::PointerButton::Primary) {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
-        let mut refresh = false;
-        let mut change_token = false;
-        let mut toggle_lock = false;
+        let mut actions = Vec::new();
         let has_worker = self.worker.is_some();
+        let autostart_on = autostart::is_enabled();
         panel_resp.context_menu(|ui| {
-            if has_worker && ui.button("Rafraîchir").clicked() {
-                refresh = true;
+            let mut item = |ui: &mut egui::Ui, label: &str, action: Action| {
+                if ui.button(label).clicked() {
+                    actions.push(action);
+                }
+            };
+            if has_worker {
+                item(ui, "Rafraîchir", Action::Refresh);
             }
             let lock_label = if locked { "Déverrouiller" } else { "Verrouiller la position" };
-            if ui.button(lock_label).clicked() {
-                toggle_lock = true;
-            }
-            if ui.button("Changer de jeton").clicked() {
-                change_token = true;
-            }
-            if ui.button("Quitter").clicked() {
-                ui.ctx().send_viewport_cmd(ViewportCommand::Close);
-            }
+            item(ui, lock_label, Action::ToggleLock);
+            let autostart_label = if autostart_on {
+                "Ne plus démarrer avec Windows"
+            } else {
+                "Démarrer avec Windows"
+            };
+            item(ui, autostart_label, Action::ToggleAutostart);
+            item(ui, "Changer de jeton", Action::ChangeToken);
+            item(ui, "Masquer", Action::ToggleVisible);
+            item(ui, "Quitter", Action::Quit);
         });
 
         let radius = layout.panel_radius(panel.height());
@@ -198,20 +272,8 @@ impl eframe::App for WidgetApp {
                 Err(error) => self.ask_token(Some(format!("Coffre Windows : {error}"))),
             }
         }
-        if refresh {
-            if let Some(worker) = &self.worker {
-                worker.refresh();
-            }
-        }
-        if toggle_lock {
-            self.config.locked = !locked;
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::Resizable(!self.config.locked));
-            self.save_config();
-        }
-        if change_token {
-            secrets::forget();
-            self.ask_token(None);
+        for action in actions {
+            self.apply(action, ui.ctx());
         }
     }
 

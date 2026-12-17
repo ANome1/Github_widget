@@ -1,16 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod autostart;
 mod config;
 mod data;
 mod github;
 mod secrets;
+mod single_instance;
 mod style;
+mod tray;
 mod worker;
 
 use eframe::egui::{self, WindowLevel};
 
 fn main() -> eframe::Result {
+    let Some(_instance) = single_instance::acquire() else {
+        return Ok(());
+    };
     if let Err(error) = secrets::init() {
         eprintln!("coffre Windows indisponible : {error}");
     }
