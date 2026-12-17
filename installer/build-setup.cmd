@@ -13,7 +13,7 @@ if not exist "%ISCC%" (
 
 "%ISCC%" /Q "installer\contributions.iss" || goto :error
 echo.
-echo Installeur pret : dist\Contributions-Setup.exe
+echo Installeur pret dans le dossier dist
 pause
 exit /b 0
 

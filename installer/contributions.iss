@@ -1,6 +1,9 @@
 ﻿#define AppName "Contributions"
-#define AppVersion "0.1.0"
 #define AppExe "contrib-widget.exe"
+#define AppVersion GetStringFileInfo(SourcePath + "..\target\release\" + AppExe, "ProductVersion")
+#if AppVersion == ""
+  #error Compile d'abord le widget : cargo build --release
+#endif
 #define RunValue "contrib-widget"
 #define TokenTarget "github-token.contrib-widget"
 
@@ -17,7 +20,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
-OutputBaseFilename=Contributions-Setup
+OutputBaseFilename=Contributions-Setup-{#AppVersion}
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}

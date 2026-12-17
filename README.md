@@ -9,7 +9,7 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 
 ## Installer
 
-Double-clique sur **`Contributions-Setup.exe`** : assistant classique, sans droits administrateur, avec une case « Démarrer avec Windows ». L'appli s'installe dans `%LOCALAPPDATA%\Programs\Contributions` et apparaît dans le menu Démarrer.
+Télécharge **`Contributions-Setup-<version>.exe`** depuis la page [Releases](https://github.com/ANome1/Github_widget/releases/latest), puis double-clique dessus : assistant classique, sans droits administrateur, avec une case « Démarrer avec Windows ». L'appli s'installe dans `%LOCALAPPDATA%\Programs\Contributions` et apparaît dans le menu Démarrer.
 
 Pour désinstaller : **Paramètres → Applications → Contributions → Désinstaller**, ou le raccourci « Désinstaller Contributions » du menu Démarrer. Le désinstalleur ferme le widget, retire le démarrage automatique et propose de supprimer aussi les réglages et le jeton.
 
@@ -17,7 +17,7 @@ Pour désinstaller : **Paramètres → Applications → Contributions → Désin
 
 Prérequis : Rust, Build Tools Visual Studio (outils C++), [Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
-Double-clique sur `installer\build-setup.cmd` : il compile en release et produit `dist\Contributions-Setup.exe`.
+Double-clique sur `installer\build-setup.cmd` : il compile en release et produit `dist\Contributions-Setup-<version>.exe`. La version vient uniquement de `Cargo.toml`.
 
 ## Jeton
 

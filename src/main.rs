@@ -6,6 +6,7 @@ mod config;
 mod data;
 mod github;
 mod journal;
+mod monitors;
 mod secrets;
 mod single_instance;
 mod style;
@@ -33,7 +34,10 @@ fn main() -> eframe::Result {
         .with_resizable(!config.locked)
         .with_taskbar(false)
         .with_window_level(WindowLevel::AlwaysOnBottom);
-    if let Some(position) = config.position() {
+    if let Some(position) = config
+        .position()
+        .filter(|position| monitors::is_visible(*position, config.size()))
+    {
         viewport = viewport.with_position(position);
     }
 
