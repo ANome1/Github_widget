@@ -670,6 +670,7 @@ dependencies = [
  "eframe",
  "embed-resource",
  "keyring-core",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "tray-icon",

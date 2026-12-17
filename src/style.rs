@@ -11,8 +11,6 @@ pub const PADDING: Vec2 = Vec2::new(22.0, 18.0);
 
 /// Fond du panneau : indigo foncé à ~42 % d'opacité.
 pub const PANEL_FILL: Color32 = Color32::from_rgba_premultiplied(8, 5, 29, 107);
-/// Liseré blanc très discret autour du panneau.
-pub const PANEL_BORDER: Color32 = Color32::from_rgba_premultiplied(31, 31, 31, 31);
 /// Contour de la case « aujourd'hui » : corail, comme le reflet de l'œil.
 pub const TODAY: Color32 = Color32::from_rgb(255, 122, 122);
 

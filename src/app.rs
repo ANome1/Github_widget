@@ -247,12 +247,6 @@ impl eframe::App for WidgetApp {
 
         let radius = layout.panel_radius(panel.height());
         painter.rect_filled(panel, radius, style::PANEL_FILL);
-        painter.rect_stroke(
-            panel.shrink(0.5),
-            radius,
-            Stroke::new(1.0, style::PANEL_BORDER),
-            StrokeKind::Inside,
-        );
 
         let mut submitted = None;
         match &mut self.state {
