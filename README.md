@@ -2,7 +2,9 @@
 
 Widget de bureau Windows qui affiche le calendrier de contributions GitHub du compte associé au jeton. Écrit en Rust avec egui.
 
-![Le widget posé sur le bureau](docs/widget.png)
+![Le widget en style classique (à gauche) et en verre liquide (à droite)](docs/styles.png)
+
+*Classique à gauche, verre liquide à droite. Données de démonstration.*
 
 - Panneau posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches
 - Deux styles : **Classique** (panneau translucide) ou **Verre liquide** (le fond d'écran derrière le widget, flouté et déformé sur les bords, même s'il est animé)
@@ -10,8 +12,6 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 - La hauteur règle la taille des cases, la largeur le nombre de semaines (1 à 53)
 - Rafraîchissement toutes les 30 min ; en cas d'échec, nouvel essai après 1, 2, 4… min (plafond 30 min)
 - Menu (clic droit sur le widget ou sur l'icône de notification) : afficher/masquer, rafraîchir, style, couleur, verrouiller la position, démarrer avec Windows
-
-![Les six couleurs en style classique](docs/themes.png)
 
 ### Verre liquide
 
@@ -48,6 +48,9 @@ Au premier lancement, le widget demande un *fine-grained personal access token* 
 cargo run                          # avec ton jeton
 $env:CONTRIB_DEMO=1; cargo run     # données factices, sans réseau
 cargo test
+cargo run --release --example screenshots   # régénère docs/styles.png (marche aussi sous Linux)
 ```
+
+La capture du README ne vient pas d'une vraie capture d'écran : `examples/screenshots.rs` fait tourner le vrai code de dessin (`src/render.rs`) hors écran, sur le calendrier de démonstration, sur un fond uni.
 
 L'icône (`assets/icon.ico`) est générée par `python assets/gen_icon.py assets/icon.ico`.

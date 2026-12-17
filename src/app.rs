@@ -1,18 +1,18 @@
 use std::sync::mpsc::TryRecvError;
 
-use chrono::Datelike;
 use eframe::egui::{
     self, Align2, Color32, CursorIcon, FontId, Key, Pos2, Rect, ResizeDirection, Sense, Stroke,
-    StrokeKind, TextEdit, TextFormat, Vec2, ViewportCommand, text::LayoutJob,
+    TextEdit, TextFormat, Vec2, ViewportCommand, text::LayoutJob,
 };
 
 use crate::autostart;
 use crate::backdrop::Backdrop;
 use crate::config::Config;
-use crate::data::{self, Calendar, Day, Level};
+use crate::data::{self, Calendar};
 use crate::github::FetchError;
 use crate::borderless;
 use crate::journal;
+use crate::render;
 use crate::secrets;
 use crate::style::{self, Layout, Look, Theme};
 use crate::tray::Tray;
@@ -45,6 +45,53 @@ pub struct WidgetApp {
     visible: bool,
     restyle: bool,
     backdrop: Backdrop,
+    skin: Skin,
+}
+
+/// Fond du panneau déjà peint, refait quand la taille, le thème ou le fond capturé
+/// changent.
+#[derive(Default)]
+struct Skin {
+    texture: Option<egui::TextureHandle>,
+    backdrop: Option<egui::ColorImage>,
+    painted: Option<(Vec2, f32, f32, Theme)>,
+}
+
+impl Skin {
+    fn set_backdrop(&mut self, image: Option<egui::ColorImage>) {
+        self.backdrop = image;
+        self.painted = None;
+    }
+
+    fn texture(
+        &mut self,
+        ctx: &egui::Context,
+        panel: Rect,
+        radius: f32,
+        theme: Theme,
+    ) -> egui::TextureId {
+        let ppp = ctx.pixels_per_point();
+        let key = (panel.size(), radius, ppp, theme);
+        if self.painted != Some(key) || self.texture.is_none() {
+            let size = (panel.size() * ppp).round();
+            let image = render::panel_image(
+                [size.x.max(1.0) as usize, size.y.max(1.0) as usize],
+                ppp,
+                radius,
+                theme,
+                self.backdrop.as_ref(),
+            );
+            match &mut self.texture {
+                Some(texture) => texture.set(image, egui::TextureOptions::NEAREST),
+                None => {
+                    self.texture =
+                        Some(ctx.load_texture("panneau", image, egui::TextureOptions::NEAREST))
+                }
+            }
+            self.painted = Some(key);
+        }
+        self.texture.as_ref().map_or(egui::TextureId::default(), |t| t.id())
+    }
 }
 
 impl WidgetApp {
@@ -70,6 +117,7 @@ impl WidgetApp {
             visible: true,
             restyle: true,
             backdrop: Backdrop::new(),
+            skin: Skin::default(),
         };
         if std::env::var_os("CONTRIB_DEMO").is_some() {
             app.state = State::Ready {
@@ -163,6 +211,7 @@ impl WidgetApp {
                 self.config.look = look;
                 if look == Look::Classic {
                     self.backdrop.stop();
+                    self.skin.set_backdrop(None);
                 }
                 self.restyle = true;
                 self.save_config();
@@ -264,29 +313,13 @@ impl eframe::App for WidgetApp {
 
         let radius = layout.panel_radius(panel.height());
         let theme = self.config.theme;
-        if self.config.look == Look::Glass {
-            self.backdrop.update(ui.ctx(), frame);
+        if self.config.look == Look::Glass
+            && let Some(image) = self.backdrop.update(ui.ctx(), frame)
+        {
+            self.skin.set_backdrop(Some(image));
         }
-        match self.backdrop.texture() {
-            Some(texture) if self.config.look == Look::Glass => {
-                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-                painter.add(
-                    egui::epaint::RectShape::filled(panel, radius, Color32::WHITE)
-                        .with_texture(texture.id(), uv),
-                );
-                painter.rect_filled(panel, radius, theme.glass_tint());
-                painter.add(sheen(panel.shrink(1.5), radius - 1.5));
-                painter.rect_stroke(
-                    panel.shrink(0.5),
-                    radius,
-                    Stroke::new(1.0, style::RIM),
-                    StrokeKind::Inside,
-                );
-            }
-            _ => {
-                painter.rect_filled(panel, radius, theme.panel());
-            }
-        }
+        let texture = self.skin.texture(ui.ctx(), panel, radius, theme);
+        render::panel(&painter, panel, texture);
 
         let mut submitted = None;
         match &mut self.state {
@@ -294,15 +327,15 @@ impl eframe::App for WidgetApp {
                 let content = panel.shrink2(style::PADDING);
                 submitted = token_form(ui, &painter, content, input, error.as_deref());
             }
-            State::Loading => draw_skeleton(&painter, panel, &layout, theme),
+            State::Loading => render::draw_skeleton(&painter, panel, &layout, theme),
             State::Ready { calendar, problem } => {
-                draw_grid(ui, &painter, panel, &layout, calendar, theme);
+                render::draw_grid(ui, &painter, panel, &layout, calendar, theme);
                 if let Some(text) = problem {
                     draw_problem(ui, &painter, panel, text);
                 }
             }
             State::Failed(text) => {
-                draw_skeleton(&painter, panel, &layout, theme);
+                render::draw_skeleton(&painter, panel, &layout, theme);
                 draw_problem(ui, &painter, panel, text);
             }
         }
@@ -321,80 +354,6 @@ impl eframe::App for WidgetApp {
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]
-    }
-}
-
-fn sheen(panel: Rect, radius: f32) -> egui::Shape {
-    let top = panel.top();
-    let bottom = panel.center().y;
-    let r = radius.min(bottom - top);
-    let mut outline = vec![Pos2::new(panel.left(), bottom)];
-    let steps = 8;
-    for (cx, from) in [(panel.left() + r, 180.0f32), (panel.right() - r, 270.0)] {
-        for i in 0..=steps {
-            let angle = (from + 90.0 * i as f32 / steps as f32).to_radians();
-            outline.push(Pos2::new(cx + r * angle.cos(), top + r + r * angle.sin()));
-        }
-    }
-    outline.push(Pos2::new(panel.right(), bottom));
-    let color = |y: f32| style::SHEEN.gamma_multiply(1.0 - (y - top) / (bottom - top));
-    let mut mesh = egui::Mesh::default();
-    let center = Pos2::new(panel.center().x, (top + bottom) / 2.0);
-    mesh.colored_vertex(center, color(center.y));
-    for point in &outline {
-        mesh.colored_vertex(*point, color(point.y));
-    }
-    for i in 1..outline.len() as u32 {
-        mesh.add_triangle(0, i, i + 1);
-    }
-    egui::Shape::mesh(mesh)
-}
-
-fn cell_rect(origin: Pos2, layout: &Layout, col: usize, row: usize) -> Rect {
-    let pos = origin + Vec2::new(col as f32, row as f32) * layout.step();
-    Rect::from_min_size(pos, Vec2::splat(layout.cell()))
-}
-
-fn draw_grid(
-    ui: &mut egui::Ui,
-    painter: &egui::Painter,
-    panel: Rect,
-    layout: &Layout,
-    calendar: &Calendar,
-    theme: Theme,
-) {
-    let today = calendar.today().map(|d| d.date);
-    let shown = &calendar.weeks[calendar.weeks.len().saturating_sub(layout.weeks)..];
-    let empty_cols = layout.weeks - shown.len();
-    let origin = panel.min + layout.origin;
-    for (i, week) in shown.iter().enumerate() {
-        for (row, day) in week.iter().enumerate() {
-            let rect = cell_rect(origin, layout, empty_cols + i, row);
-            painter.rect_filled(rect, layout.cell_radius(), theme.cell(day.level));
-            if Some(day.date) == today {
-                painter.rect_stroke(
-                    rect,
-                    layout.cell_radius(),
-                    Stroke::new((1.5 * layout.scale).max(1.0), theme.today()),
-                    StrokeKind::Outside,
-                );
-            }
-            ui.allocate_rect(rect, Sense::hover())
-                .on_hover_text(tooltip_text(day));
-        }
-    }
-}
-
-fn draw_skeleton(painter: &egui::Painter, panel: Rect, layout: &Layout, theme: Theme) {
-    let origin = panel.min + layout.origin;
-    for col in 0..layout.weeks {
-        for row in 0..7 {
-            painter.rect_filled(
-                cell_rect(origin, layout, col, row),
-                layout.cell_radius(),
-                theme.cell(Level::None),
-            );
-        }
     }
 }
 
@@ -476,38 +435,4 @@ fn token_form(
         return Some(token.to_owned());
     }
     None
-}
-
-fn tooltip_text(day: &Day) -> String {
-    const MONTHS: [&str; 12] = [
-        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-        "déc.",
-    ];
-    let date = format!("{} {}", day.date.day(), MONTHS[day.date.month0() as usize]);
-    match day.count {
-        0 => format!("Aucune contribution le {date}"),
-        1 => format!("1 contribution le {date}"),
-        n => format!("{n} contributions le {date}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use chrono::NaiveDate;
-
-    fn day(count: u32) -> Day {
-        Day {
-            date: NaiveDate::from_ymd_opt(2026, 12, 3).unwrap(),
-            count,
-            level: Level::None,
-        }
-    }
-
-    #[test]
-    fn tooltip_handles_zero_one_and_many() {
-        assert_eq!(tooltip_text(&day(0)), "Aucune contribution le 3 déc.");
-        assert_eq!(tooltip_text(&day(1)), "1 contribution le 3 déc.");
-        assert_eq!(tooltip_text(&day(12)), "12 contributions le 3 déc.");
-    }
 }

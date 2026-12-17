@@ -668,7 +668,9 @@ version = "0.2.0"
 dependencies = [
  "chrono",
  "eframe",
+ "egui",
  "embed-resource",
+ "image",
  "keyring-core",
  "raw-window-handle",
  "serde",

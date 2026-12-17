@@ -9,6 +9,7 @@ mod data;
 mod github;
 mod journal;
 mod monitors;
+mod render;
 mod secrets;
 mod single_instance;
 mod style;

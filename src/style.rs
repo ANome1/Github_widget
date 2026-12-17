@@ -1,4 +1,4 @@
-use eframe::egui::{Color32, Vec2};
+use egui::{Color32, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::data::Level;
