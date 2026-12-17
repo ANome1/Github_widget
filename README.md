@@ -13,6 +13,8 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 - Rafraîchissement toutes les 30 min ; en cas d'échec, nouvel essai après 1, 2, 4… min (plafond 30 min)
 - Menu (clic droit sur le widget ou sur l'icône de notification) : afficher/masquer, rafraîchir, style, couleur, verrouiller la position, démarrer avec Windows
 
+![Les six couleurs : violet, bleu nuit, vert, rose, ambre, graphite](docs/themes.png)
+
 ### Verre liquide
 
 Windows n'applique aucun flou à une fenêtre de bureau inactive : le widget fait donc l'effet lui-même. Un petit processus auxiliaire capture la zone derrière le widget environ 10 fois par seconde, et le widget la floute. Coût mesuré : environ 0,2 % du processeur quand le widget est visible, 0 % quand il est masqué ou entièrement recouvert par une fenêtre.
@@ -48,7 +50,7 @@ Au premier lancement, le widget demande un *fine-grained personal access token* 
 cargo run                          # avec ton jeton
 $env:CONTRIB_DEMO=1; cargo run     # données factices, sans réseau
 cargo test
-cargo run --release --example screenshots   # régénère docs/styles.png (marche aussi sous Linux)
+cargo run --release --example screenshots   # régénère docs/styles.png et docs/themes.png (marche aussi sous Linux)
 ```
 
 La capture du README ne vient pas d'une vraie capture d'écran : `examples/screenshots.rs` fait tourner le vrai code de dessin (`src/render.rs`) hors écran, sur le calendrier de démonstration, sur un fond uni.

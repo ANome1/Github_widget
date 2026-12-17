@@ -30,12 +30,14 @@ const MARGIN: f32 = 28.0;
 fn main() {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
     std::fs::create_dir_all(&out).expect("dossier docs");
-    let shots = [Look::Classic, Look::Glass];
-    save(&render_row(&shots, Theme::Violet), &out.join("styles.png"));
+    let styles = [(Look::Classic, Theme::Violet), (Look::Glass, Theme::Violet)];
+    save(&render_grid(&styles, 2), &out.join("styles.png"));
+    let themes: Vec<(Look, Theme)> = Theme::ALL.map(|theme| (Look::Classic, theme)).to_vec();
+    save(&render_grid(&themes, 2), &out.join("themes.png"));
 }
 
-/// Panneaux côte à côte sur un même fond.
-fn render_row(looks: &[Look], theme: Theme) -> Canvas {
+/// Panneaux en grille de `columns` colonnes, sur un même fond.
+fn render_grid(shots: &[(Look, Theme)], columns: usize) -> Canvas {
     let panel_size = style::window_size(style::DEFAULT_WEEKS);
     let calendar = data::demo_calendar(style::DEFAULT_WEEKS);
 
@@ -51,21 +53,23 @@ fn render_row(looks: &[Look], theme: Theme) -> Canvas {
         output
     };
 
+    let rows = shots.len().div_ceil(columns);
     let size = Vec2::new(
-        MARGIN + looks.len() as f32 * (panel_size.x + MARGIN),
-        panel_size.y + 2.0 * MARGIN,
+        MARGIN + columns as f32 * (panel_size.x + MARGIN),
+        MARGIN + rows as f32 * (panel_size.y + MARGIN),
     );
     let mut canvas = Canvas::background(size);
     // Le verre floute ce qu'il y a derrière : ici, le fond lui-même.
     let blurred = canvas.blurred(18);
 
-    let panels: Vec<(Rect, egui::TextureHandle)> = looks
+    let panels: Vec<(Rect, Theme, egui::TextureHandle)> = shots
         .iter()
         .enumerate()
-        .map(|(index, look)| {
-            let left = MARGIN + index as f32 * (panel_size.x + MARGIN);
-            let rect = Rect::from_min_size(Pos2::new(left, MARGIN), panel_size);
-            let backdrop = (*look == Look::Glass).then(|| blurred.crop(rect));
+        .map(|(index, &(look, theme))| {
+            let left = MARGIN + (index % columns) as f32 * (panel_size.x + MARGIN);
+            let top = MARGIN + (index / columns) as f32 * (panel_size.y + MARGIN);
+            let rect = Rect::from_min_size(Pos2::new(left, top), panel_size);
+            let backdrop = (look == Look::Glass).then(|| blurred.crop(rect));
             let pixels = (rect.size() * PPP).round();
             let image = render::panel_image(
                 [pixels.x as usize, pixels.y as usize],
@@ -75,16 +79,16 @@ fn render_row(looks: &[Look], theme: Theme) -> Canvas {
                 backdrop.as_ref(),
             );
             let texture = ctx.load_texture("panneau", image, TextureOptions::NEAREST);
-            (rect, texture)
+            (rect, theme, texture)
         })
         .collect();
 
     let mut paint = |ui: &mut egui::Ui| {
         let painter = ui.painter().clone();
-        for (rect, texture) in &panels {
+        for &(rect, theme, ref texture) in &panels {
             let layout = Layout::fit(rect.size());
-            render::panel(&painter, *rect, texture.id());
-            render::draw_grid(ui, &painter, *rect, &layout, &calendar, theme);
+            render::panel(&painter, rect, texture.id());
+            render::draw_grid(ui, &painter, rect, &layout, &calendar, theme);
         }
     };
     frame(size, &mut paint);
