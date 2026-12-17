@@ -9,15 +9,15 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 
 ## Installer
 
-Prérequis : Rust (`rustup`) et les Build Tools Visual Studio (outils C++).
+Double-clique sur **`Contributions-Setup.exe`** : assistant classique, sans droits administrateur, avec une case « Démarrer avec Windows ». L'appli s'installe dans `%LOCALAPPDATA%\Programs\Contributions` et apparaît dans le menu Démarrer.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1 -Autostart
-```
+Pour désinstaller : **Paramètres → Applications → Contributions → Désinstaller**, ou le raccourci « Désinstaller Contributions » du menu Démarrer. Le désinstalleur ferme le widget, retire le démarrage automatique et propose de supprimer aussi les réglages et le jeton.
 
-Copie l'exe dans `%LOCALAPPDATA%\Programs\contrib-widget`, ajoute un raccourci « Contributions » au menu Démarrer et lance le widget. `-Autostart` l'ajoute au démarrage de Windows.
+### Fabriquer l'installeur
 
-Désinstaller : `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall`
+Prérequis : Rust, Build Tools Visual Studio (outils C++), [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+Double-clique sur `installer\build-setup.cmd` : il compile en release et produit `dist\Contributions-Setup.exe`.
 
 ## Jeton
 
