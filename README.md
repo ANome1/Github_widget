@@ -2,6 +2,8 @@
 
 Widget de bureau Windows qui affiche le calendrier de contributions GitHub du compte associé au jeton. Écrit en Rust avec egui.
 
+![Le widget posé sur le bureau](docs/widget.png)
+
 - Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches
 - La hauteur règle la taille des cases, la largeur le nombre de semaines (1 à 53)
 - Rafraîchissement toutes les 30 min ; en cas d'échec, nouvel essai après 1, 2, 4… min (plafond 30 min)
