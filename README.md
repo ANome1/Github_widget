@@ -4,10 +4,20 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 
 ![Le widget posé sur le bureau](docs/widget.png)
 
-- Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches
+- Panneau posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches
+- Deux styles : **Classique** (panneau translucide) ou **Verre liquide** (le fond d'écran derrière le widget, flouté et déformé sur les bords, même s'il est animé)
+- Six couleurs : violet, bleu nuit, vert, rose, ambre, graphite
 - La hauteur règle la taille des cases, la largeur le nombre de semaines (1 à 53)
 - Rafraîchissement toutes les 30 min ; en cas d'échec, nouvel essai après 1, 2, 4… min (plafond 30 min)
-- Icône dans la zone de notification : afficher/masquer, rafraîchir, verrouiller la position, démarrer avec Windows
+- Menu (clic droit sur le widget ou sur l'icône de notification) : afficher/masquer, rafraîchir, style, couleur, verrouiller la position, démarrer avec Windows
+
+![Les six couleurs en style classique](docs/themes.png)
+
+### Verre liquide
+
+Windows n'applique aucun flou à une fenêtre de bureau inactive : le widget fait donc l'effet lui-même. Un petit processus auxiliaire capture la zone derrière le widget environ 10 fois par seconde, et le widget la floute. Coût mesuré : environ 0,2 % du processeur quand le widget est visible, 0 % quand il est masqué ou entièrement recouvert par une fenêtre.
+
+En verre liquide, le widget est exclu des captures d'écran (sinon il se capturerait lui-même) : passer en **Classique** pour le photographier.
 
 ## Installer
 

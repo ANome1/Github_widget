@@ -2,6 +2,7 @@
 
 mod app;
 mod autostart;
+mod backdrop;
 mod borderless;
 mod config;
 mod data;
@@ -17,6 +18,10 @@ mod worker;
 use eframe::egui::{self, WindowLevel};
 
 fn main() -> eframe::Result {
+    if let Some(target) = backdrop::helper_target() {
+        backdrop::run_helper(target);
+        return Ok(());
+    }
     let Some(_instance) = single_instance::acquire() else {
         return Ok(());
     };

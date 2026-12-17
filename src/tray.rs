@@ -4,11 +4,13 @@ use std::sync::mpsc::{self, Receiver};
 use eframe::egui;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use tray_icon::menu::{
-    CheckMenuItem, ContextMenu, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
+    CheckMenuItem, ContextMenu, IsMenuItem, Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem,
+    Submenu,
 };
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use crate::app::Action;
+use crate::style::{Look, Theme};
 
 pub struct Tray {
     _icon: TrayIcon,
@@ -17,21 +19,48 @@ pub struct Tray {
     visible: CheckMenuItem,
     locked: CheckMenuItem,
     autostart: CheckMenuItem,
+    looks: Vec<(Look, CheckMenuItem)>,
+    themes: Vec<(Theme, CheckMenuItem)>,
 }
 
 impl Tray {
-    pub fn new(ctx: &egui::Context, locked: bool, autostart: bool) -> Result<Self, String> {
+    pub fn new(
+        ctx: &egui::Context,
+        locked: bool,
+        autostart: bool,
+        look: Look,
+        theme: Theme,
+    ) -> Result<Self, String> {
         let visible_item = CheckMenuItem::new("Afficher le widget", true, true, None);
         let refresh = MenuItem::new("Rafraîchir", true, None);
         let locked_item = CheckMenuItem::new("Verrouiller la position", true, locked, None);
         let autostart_item = CheckMenuItem::new("Démarrer avec Windows", true, autostart, None);
         let token = MenuItem::new("Changer de jeton", true, None);
         let quit = MenuItem::new("Quitter", true, None);
+        let looks: Vec<(Look, CheckMenuItem)> = Look::ALL
+            .iter()
+            .map(|&l| (l, CheckMenuItem::new(l.label(), true, l == look, None)))
+            .collect();
+        let themes: Vec<(Theme, CheckMenuItem)> = Theme::ALL
+            .iter()
+            .map(|&t| (t, CheckMenuItem::new(t.label(), true, t == theme, None)))
+            .collect();
+        let look_items: Vec<&dyn IsMenuItem> =
+            looks.iter().map(|(_, item)| item as &dyn IsMenuItem).collect();
+        let theme_items: Vec<&dyn IsMenuItem> =
+            themes.iter().map(|(_, item)| item as &dyn IsMenuItem).collect();
+        let look_menu =
+            Submenu::with_items("Style", true, &look_items).map_err(|e| e.to_string())?;
+        let theme_menu =
+            Submenu::with_items("Couleur", true, &theme_items).map_err(|e| e.to_string())?;
 
         let menu = Menu::new();
         menu.append_items(&[
             &visible_item,
             &refresh,
+            &PredefinedMenuItem::separator(),
+            &look_menu,
+            &theme_menu,
             &PredefinedMenuItem::separator(),
             &locked_item,
             &autostart_item,
@@ -41,7 +70,7 @@ impl Tray {
         ])
         .map_err(|e| e.to_string())?;
 
-        let ids: Vec<(MenuId, Action)> = vec![
+        let mut ids: Vec<(MenuId, Action)> = vec![
             (visible_item.id().clone(), Action::ToggleVisible),
             (refresh.id().clone(), Action::Refresh),
             (locked_item.id().clone(), Action::ToggleLock),
@@ -49,6 +78,8 @@ impl Tray {
             (token.id().clone(), Action::ChangeToken),
             (quit.id().clone(), Action::Quit),
         ];
+        ids.extend(looks.iter().map(|(l, item)| (item.id().clone(), Action::SetLook(*l))));
+        ids.extend(themes.iter().map(|(t, item)| (item.id().clone(), Action::SetTheme(*t))));
 
         let (tx, rx) = mpsc::channel();
         let menu_tx = tx.clone();
@@ -88,6 +119,8 @@ impl Tray {
             visible: visible_item,
             locked: locked_item,
             autostart: autostart_item,
+            looks,
+            themes,
         })
     }
 
@@ -111,5 +144,17 @@ impl Tray {
 
     pub fn set_autostart(&self, value: bool) {
         self.autostart.set_checked(value);
+    }
+
+    pub fn set_look(&self, look: Look) {
+        for (l, item) in &self.looks {
+            item.set_checked(*l == look);
+        }
+    }
+
+    pub fn set_theme(&self, theme: Theme) {
+        for (t, item) in &self.themes {
+            item.set_checked(*t == theme);
+        }
     }
 }

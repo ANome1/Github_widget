@@ -7,13 +7,14 @@ use eframe::egui::{
 };
 
 use crate::autostart;
+use crate::backdrop::Backdrop;
 use crate::config::Config;
 use crate::data::{self, Calendar, Day, Level};
 use crate::github::FetchError;
 use crate::borderless;
 use crate::journal;
 use crate::secrets;
-use crate::style::{self, Layout};
+use crate::style::{self, Layout, Look, Theme};
 use crate::tray::Tray;
 use crate::worker::{Msg, Worker};
 
@@ -24,6 +25,8 @@ pub enum Action {
     ToggleLock,
     ToggleAutostart,
     ChangeToken,
+    SetLook(Look),
+    SetTheme(Theme),
     Quit,
 }
 
@@ -41,11 +44,18 @@ pub struct WidgetApp {
     tray: Option<Tray>,
     visible: bool,
     restyle: bool,
+    backdrop: Backdrop,
 }
 
 impl WidgetApp {
     pub fn new(ctx: &egui::Context, config: Config) -> Self {
-        let tray = match Tray::new(ctx, config.locked, autostart::is_enabled()) {
+        let tray = match Tray::new(
+            ctx,
+            config.locked,
+            autostart::is_enabled(),
+            config.look,
+            config.theme,
+        ) {
             Ok(tray) => Some(tray),
             Err(error) => {
                 journal::error("icône de notification indisponible", error);
@@ -59,6 +69,7 @@ impl WidgetApp {
             tray,
             visible: true,
             restyle: true,
+            backdrop: Backdrop::new(),
         };
         if std::env::var_os("CONTRIB_DEMO").is_some() {
             app.state = State::Ready {
@@ -148,6 +159,24 @@ impl WidgetApp {
                 self.ask_token(None);
                 self.set_visible(true, ctx);
             }
+            Action::SetLook(look) => {
+                self.config.look = look;
+                if look == Look::Classic {
+                    self.backdrop.stop();
+                }
+                self.restyle = true;
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_look(look);
+                }
+            }
+            Action::SetTheme(theme) => {
+                self.config.theme = theme;
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_theme(theme);
+                }
+            }
             Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
         }
     }
@@ -214,7 +243,7 @@ impl eframe::App for WidgetApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if std::mem::take(&mut self.restyle) {
-            borderless::apply(frame);
+            borderless::apply(frame, self.config.look == Look::Glass);
         }
         self.remember_window(ui.ctx());
 
@@ -234,7 +263,30 @@ impl eframe::App for WidgetApp {
         }
 
         let radius = layout.panel_radius(panel.height());
-        painter.rect_filled(panel, radius, style::PANEL_FILL);
+        let theme = self.config.theme;
+        if self.config.look == Look::Glass {
+            self.backdrop.update(ui.ctx(), frame);
+        }
+        match self.backdrop.texture() {
+            Some(texture) if self.config.look == Look::Glass => {
+                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                painter.add(
+                    egui::epaint::RectShape::filled(panel, radius, Color32::WHITE)
+                        .with_texture(texture.id(), uv),
+                );
+                painter.rect_filled(panel, radius, theme.glass_tint());
+                painter.add(sheen(panel.shrink(1.5), radius - 1.5));
+                painter.rect_stroke(
+                    panel.shrink(0.5),
+                    radius,
+                    Stroke::new(1.0, style::RIM),
+                    StrokeKind::Inside,
+                );
+            }
+            _ => {
+                painter.rect_filled(panel, radius, theme.panel());
+            }
+        }
 
         let mut submitted = None;
         match &mut self.state {
@@ -242,15 +294,15 @@ impl eframe::App for WidgetApp {
                 let content = panel.shrink2(style::PADDING);
                 submitted = token_form(ui, &painter, content, input, error.as_deref());
             }
-            State::Loading => draw_skeleton(&painter, panel, &layout),
+            State::Loading => draw_skeleton(&painter, panel, &layout, theme),
             State::Ready { calendar, problem } => {
-                draw_grid(ui, &painter, panel, &layout, calendar);
+                draw_grid(ui, &painter, panel, &layout, calendar, theme);
                 if let Some(text) = problem {
                     draw_problem(ui, &painter, panel, text);
                 }
             }
             State::Failed(text) => {
-                draw_skeleton(&painter, panel, &layout);
+                draw_skeleton(&painter, panel, &layout, theme);
                 draw_problem(ui, &painter, panel, text);
             }
         }
@@ -272,6 +324,32 @@ impl eframe::App for WidgetApp {
     }
 }
 
+fn sheen(panel: Rect, radius: f32) -> egui::Shape {
+    let top = panel.top();
+    let bottom = panel.center().y;
+    let r = radius.min(bottom - top);
+    let mut outline = vec![Pos2::new(panel.left(), bottom)];
+    let steps = 8;
+    for (cx, from) in [(panel.left() + r, 180.0f32), (panel.right() - r, 270.0)] {
+        for i in 0..=steps {
+            let angle = (from + 90.0 * i as f32 / steps as f32).to_radians();
+            outline.push(Pos2::new(cx + r * angle.cos(), top + r + r * angle.sin()));
+        }
+    }
+    outline.push(Pos2::new(panel.right(), bottom));
+    let color = |y: f32| style::SHEEN.gamma_multiply(1.0 - (y - top) / (bottom - top));
+    let mut mesh = egui::Mesh::default();
+    let center = Pos2::new(panel.center().x, (top + bottom) / 2.0);
+    mesh.colored_vertex(center, color(center.y));
+    for point in &outline {
+        mesh.colored_vertex(*point, color(point.y));
+    }
+    for i in 1..outline.len() as u32 {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    egui::Shape::mesh(mesh)
+}
+
 fn cell_rect(origin: Pos2, layout: &Layout, col: usize, row: usize) -> Rect {
     let pos = origin + Vec2::new(col as f32, row as f32) * layout.step();
     Rect::from_min_size(pos, Vec2::splat(layout.cell()))
@@ -283,6 +361,7 @@ fn draw_grid(
     panel: Rect,
     layout: &Layout,
     calendar: &Calendar,
+    theme: Theme,
 ) {
     let today = calendar.today().map(|d| d.date);
     let shown = &calendar.weeks[calendar.weeks.len().saturating_sub(layout.weeks)..];
@@ -291,12 +370,12 @@ fn draw_grid(
     for (i, week) in shown.iter().enumerate() {
         for (row, day) in week.iter().enumerate() {
             let rect = cell_rect(origin, layout, empty_cols + i, row);
-            painter.rect_filled(rect, layout.cell_radius(), style::level_color(day.level));
+            painter.rect_filled(rect, layout.cell_radius(), theme.cell(day.level));
             if Some(day.date) == today {
                 painter.rect_stroke(
                     rect,
                     layout.cell_radius(),
-                    Stroke::new((1.5 * layout.scale).max(1.0), style::TODAY),
+                    Stroke::new((1.5 * layout.scale).max(1.0), theme.today()),
                     StrokeKind::Outside,
                 );
             }
@@ -306,14 +385,14 @@ fn draw_grid(
     }
 }
 
-fn draw_skeleton(painter: &egui::Painter, panel: Rect, layout: &Layout) {
+fn draw_skeleton(painter: &egui::Painter, panel: Rect, layout: &Layout, theme: Theme) {
     let origin = panel.min + layout.origin;
     for col in 0..layout.weeks {
         for row in 0..7 {
             painter.rect_filled(
                 cell_rect(origin, layout, col, row),
                 layout.cell_radius(),
-                style::level_color(Level::None),
+                theme.cell(Level::None),
             );
         }
     }
@@ -321,7 +400,7 @@ fn draw_skeleton(painter: &egui::Painter, panel: Rect, layout: &Layout) {
 
 fn draw_problem(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, text: &str) {
     let center = Pos2::new(panel.right() - 12.0, panel.top() + 10.0);
-    painter.circle_filled(center, 3.0, style::TODAY);
+    painter.circle_filled(center, 3.0, style::ALERT);
     ui.allocate_rect(Rect::from_center_size(center, Vec2::splat(14.0)), Sense::hover())
         .on_hover_text(text);
 }
@@ -388,7 +467,7 @@ fn token_form(
             Align2::LEFT_TOP,
             text,
             FontId::proportional(11.0),
-            style::TODAY,
+            style::ALERT,
         );
     }
 

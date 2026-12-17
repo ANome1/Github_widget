@@ -1,4 +1,5 @@
 use eframe::egui::{Color32, Vec2};
+use serde::{Deserialize, Serialize};
 
 use crate::data::Level;
 
@@ -9,22 +10,110 @@ pub const CELL_RADIUS: u8 = 4;
 pub const PANEL_RADIUS: u8 = 30;
 pub const PADDING: Vec2 = Vec2::new(22.0, 18.0);
 
-/// Fond du panneau : indigo foncé à ~42 % d'opacité.
-pub const PANEL_FILL: Color32 = Color32::from_rgba_premultiplied(8, 5, 29, 107);
-/// Contour de la case « aujourd'hui » : corail, comme le reflet de l'œil.
-pub const TODAY: Color32 = Color32::from_rgb(255, 122, 122);
+pub const SHEEN: Color32 = Color32::from_rgba_premultiplied(22, 22, 22, 22);
+pub const RIM: Color32 = Color32::from_rgba_premultiplied(40, 40, 40, 40);
+pub const ALERT: Color32 = Color32::from_rgb(255, 122, 122);
 
-/// Couleur d'une case selon son niveau : du blanc dont l'opacité monte avec l'activité,
-/// pour que les cases prennent la teinte de ce qu'il y a derrière.
-pub fn level_color(level: Level) -> Color32 {
-    let alpha = match level {
-        Level::None => 20,
-        Level::First => 71,
-        Level::Second => 128,
-        Level::Third => 189,
-        Level::Fourth => 245,
-    };
-    Color32::from_white_alpha(alpha)
+const PANEL_ALPHA: u8 = 107;
+const GLASS_TINT_ALPHA: u8 = 77;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    Classic,
+    #[default]
+    Glass,
+}
+
+impl Look {
+    pub const ALL: [Look; 2] = [Look::Classic, Look::Glass];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Classic => "Classique",
+            Look::Glass => "Verre liquide",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Violet,
+    Blue,
+    Green,
+    Pink,
+    Amber,
+    Graphite,
+}
+
+struct Palette {
+    panel: [u8; 3],
+    cell: [u8; 3],
+    today: [u8; 3],
+}
+
+impl Theme {
+    pub const ALL: [Theme; 6] = [
+        Theme::Violet,
+        Theme::Blue,
+        Theme::Green,
+        Theme::Pink,
+        Theme::Amber,
+        Theme::Graphite,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::Violet => "Violet",
+            Theme::Blue => "Bleu nuit",
+            Theme::Green => "Vert",
+            Theme::Pink => "Rose",
+            Theme::Amber => "Ambre",
+            Theme::Graphite => "Graphite",
+        }
+    }
+
+    fn palette(self) -> Palette {
+        let (panel, cell, today) = match self {
+            Theme::Violet => ([19, 12, 69], [255, 255, 255], [255, 122, 122]),
+            Theme::Blue => ([8, 24, 70], [175, 212, 255], [255, 196, 102]),
+            Theme::Green => ([6, 40, 24], [110, 230, 150], [255, 122, 122]),
+            Theme::Pink => ([62, 12, 42], [255, 178, 214], [255, 228, 140]),
+            Theme::Amber => ([56, 32, 6], [255, 204, 120], [130, 200, 255]),
+            Theme::Graphite => ([22, 22, 26], [235, 235, 240], [255, 122, 122]),
+        };
+        Palette { panel, cell, today }
+    }
+
+    pub fn panel(self) -> Color32 {
+        let [r, g, b] = self.palette().panel;
+        Color32::from_rgba_unmultiplied(r, g, b, PANEL_ALPHA)
+    }
+
+    pub fn glass_tint(self) -> Color32 {
+        let [r, g, b] = self.palette().panel;
+        Color32::from_rgba_unmultiplied(r, g, b, GLASS_TINT_ALPHA)
+    }
+
+    /// Case selon son niveau : la couleur du thème dont l'opacité monte avec l'activité.
+    pub fn cell(self, level: Level) -> Color32 {
+        let alpha = match level {
+            Level::None => 20,
+            Level::First => 71,
+            Level::Second => 128,
+            Level::Third => 189,
+            Level::Fourth => 245,
+        };
+        let [r, g, b] = self.palette().cell;
+        Color32::from_rgba_unmultiplied(r, g, b, alpha)
+    }
+
+    pub fn today(self) -> Color32 {
+        let [r, g, b] = self.palette().today;
+        Color32::from_rgb(r, g, b)
+    }
 }
 
 /// Taille de la fenêtre = grille + marges, rien de plus.

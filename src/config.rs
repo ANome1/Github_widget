@@ -6,7 +6,7 @@ use eframe::egui::{Pos2, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::journal;
-use crate::style;
+use crate::style::{self, Look, Theme};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -16,6 +16,8 @@ pub struct Config {
     pub width: f32,
     pub height: f32,
     pub locked: bool,
+    pub look: Look,
+    pub theme: Theme,
 }
 
 impl Default for Config {
@@ -27,6 +29,8 @@ impl Default for Config {
             width: size.x,
             height: size.y,
             locked: false,
+            look: Look::default(),
+            theme: Theme::default(),
         }
     }
 }
@@ -130,6 +134,14 @@ mod tests {
         }
         .sanitized();
         assert_eq!(config.position(), Some(Pos2::new(-1200.0, 300.0)));
+    }
+
+    #[test]
+    fn look_and_theme_are_read_by_name() {
+        let config: Config =
+            serde_json::from_str(r#"{ "look": "classic", "theme": "amber" }"#).unwrap();
+        assert_eq!(config.look, Look::Classic);
+        assert_eq!(config.theme, Theme::Amber);
     }
 
     #[test]
