@@ -16,6 +16,8 @@ pub struct Config {
     pub width: f32,
     pub height: f32,
     pub locked: bool,
+    /// Disposition magnétique : se colle aux bords de l'écran et aux autres widgets.
+    pub magnet: bool,
     pub look: Look,
     pub theme: Theme,
 }
@@ -29,6 +31,7 @@ impl Default for Config {
             width: size.x,
             height: size.y,
             locked: false,
+            magnet: true,
             look: Look::default(),
             theme: Theme::default(),
         }

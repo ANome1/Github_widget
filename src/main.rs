@@ -8,6 +8,7 @@ mod config;
 mod data;
 mod github;
 mod journal;
+mod magnet;
 mod monitors;
 mod render;
 mod secrets;

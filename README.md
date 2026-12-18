@@ -13,6 +13,8 @@ Widget de bureau Windows qui affiche le calendrier de contributions GitHub du co
 - Rafraîchissement toutes les 30 min ; en cas d'échec, nouvel essai après 1, 2, 4… min (plafond 30 min)
 - Menu (clic droit sur le widget ou sur l'icône de notification) : afficher/masquer, rafraîchir, style, couleur, verrouiller la position, démarrer avec Windows
 
+**Disposition magnétique** (activée par défaut, réglable depuis le hub) : quand on déplace le widget, il se colle aux bords de l'écran et aux autres widgets, avec un écart de 12 px, et s'aligne sur leurs bords. Il suffit de continuer à tirer pour le décoller.
+
 ![Les six couleurs : violet, bleu nuit, vert, rose, ambre, graphite](docs/themes.png)
 
 ### Verre liquide
