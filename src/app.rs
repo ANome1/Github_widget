@@ -7,10 +7,10 @@ use eframe::egui::{
 
 use crate::autostart;
 use crate::backdrop::Backdrop;
+use crate::borderless;
 use crate::config::Config;
 use crate::data::{self, Calendar};
 use crate::github::FetchError;
-use crate::borderless;
 use crate::journal;
 use crate::render;
 use crate::secrets;
@@ -31,9 +31,15 @@ pub enum Action {
 }
 
 enum State {
-    NeedToken { input: String, error: Option<String> },
+    NeedToken {
+        input: String,
+        error: Option<String>,
+    },
     Loading,
-    Ready { calendar: Calendar, problem: Option<String> },
+    Ready {
+        calendar: Calendar,
+        problem: Option<String>,
+    },
     Failed(String),
 }
 
@@ -90,7 +96,9 @@ impl Skin {
             }
             self.painted = Some(key);
         }
-        self.texture.as_ref().map_or(egui::TextureId::default(), |t| t.id())
+        self.texture
+            .as_ref()
+            .map_or(egui::TextureId::default(), |t| t.id())
     }
 }
 
@@ -131,7 +139,9 @@ impl WidgetApp {
             Ok(None) => app.ask_token(None),
             Err(error) => {
                 journal::error("jeton illisible", &error);
-                app.ask_token(Some("Coffre Windows inaccessible, recolle ton jeton".into()));
+                app.ask_token(Some(
+                    "Coffre Windows inaccessible, recolle ton jeton".into(),
+                ));
             }
         }
         app
@@ -360,20 +370,32 @@ impl eframe::App for WidgetApp {
 fn draw_problem(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, text: &str) {
     let center = Pos2::new(panel.right() - 12.0, panel.top() + 10.0);
     painter.circle_filled(center, 3.0, style::ALERT);
-    ui.allocate_rect(Rect::from_center_size(center, Vec2::splat(14.0)), Sense::hover())
-        .on_hover_text(text);
+    ui.allocate_rect(
+        Rect::from_center_size(center, Vec2::splat(14.0)),
+        Sense::hover(),
+    )
+    .on_hover_text(text);
 }
 
 fn resize_grip(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, radius: f32) {
     let inset = radius * 0.29 + 6.0;
     let center = panel.max - Vec2::splat(inset);
     let grip = ui
-        .allocate_rect(Rect::from_center_size(center, Vec2::splat(18.0)), Sense::drag())
+        .allocate_rect(
+            Rect::from_center_size(center, Vec2::splat(18.0)),
+            Sense::drag(),
+        )
         .on_hover_cursor(CursorIcon::ResizeNwSe);
     let color = Color32::from_white_alpha(if grip.hovered() { 200 } else { 110 });
     let stroke = Stroke::new(1.5, color);
-    painter.line_segment([center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)], stroke);
-    painter.line_segment([center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)], stroke);
+    painter.line_segment(
+        [center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)],
+        stroke,
+    );
+    painter.line_segment(
+        [center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)],
+        stroke,
+    );
     if grip.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx()
             .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
@@ -399,7 +421,11 @@ fn token_form(
             ..Default::default()
         },
     );
-    painter.galley(content.left_top(), painter.layout_job(title), Color32::WHITE);
+    painter.galley(
+        content.left_top(),
+        painter.layout_job(title),
+        Color32::WHITE,
+    );
 
     let field = Rect::from_min_size(
         content.left_top() + Vec2::new(0.0, 26.0),

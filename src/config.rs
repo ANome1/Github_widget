@@ -99,7 +99,11 @@ impl Config {
 
 fn path() -> Option<PathBuf> {
     let appdata = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(appdata).join("contrib-widget").join("config.json"))
+    Some(
+        PathBuf::from(appdata)
+            .join("contrib-widget")
+            .join("config.json"),
+    )
 }
 
 #[cfg(test)]

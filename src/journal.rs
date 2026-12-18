@@ -7,7 +7,11 @@ const MAX_BYTES: u64 = 256 * 1024;
 
 fn path() -> Option<PathBuf> {
     let local = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(local).join("contrib-widget").join("widget.log"))
+    Some(
+        PathBuf::from(local)
+            .join("contrib-widget")
+            .join("widget.log"),
+    )
 }
 
 pub fn error(context: &str, error: impl Display) {

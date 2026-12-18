@@ -45,10 +45,14 @@ impl Tray {
             .iter()
             .map(|&t| (t, CheckMenuItem::new(t.label(), true, t == theme, None)))
             .collect();
-        let look_items: Vec<&dyn IsMenuItem> =
-            looks.iter().map(|(_, item)| item as &dyn IsMenuItem).collect();
-        let theme_items: Vec<&dyn IsMenuItem> =
-            themes.iter().map(|(_, item)| item as &dyn IsMenuItem).collect();
+        let look_items: Vec<&dyn IsMenuItem> = looks
+            .iter()
+            .map(|(_, item)| item as &dyn IsMenuItem)
+            .collect();
+        let theme_items: Vec<&dyn IsMenuItem> = themes
+            .iter()
+            .map(|(_, item)| item as &dyn IsMenuItem)
+            .collect();
         let look_menu =
             Submenu::with_items("Style", true, &look_items).map_err(|e| e.to_string())?;
         let theme_menu =
@@ -78,8 +82,16 @@ impl Tray {
             (token.id().clone(), Action::ChangeToken),
             (quit.id().clone(), Action::Quit),
         ];
-        ids.extend(looks.iter().map(|(l, item)| (item.id().clone(), Action::SetLook(*l))));
-        ids.extend(themes.iter().map(|(t, item)| (item.id().clone(), Action::SetTheme(*t))));
+        ids.extend(
+            looks
+                .iter()
+                .map(|(l, item)| (item.id().clone(), Action::SetLook(*l))),
+        );
+        ids.extend(
+            themes
+                .iter()
+                .map(|(t, item)| (item.id().clone(), Action::SetTheme(*t))),
+        );
 
         let (tx, rx) = mpsc::channel();
         let menu_tx = tx.clone();
@@ -126,7 +138,10 @@ impl Tray {
 
     pub fn show_menu(&self, window: &impl HasWindowHandle) {
         if let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) {
-            unsafe { self.menu.show_context_menu_for_hwnd(handle.hwnd.get(), None) };
+            unsafe {
+                self.menu
+                    .show_context_menu_for_hwnd(handle.hwnd.get(), None)
+            };
         }
     }
 

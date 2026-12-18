@@ -33,7 +33,9 @@ impl fmt::Display for FetchError {
         match self {
             FetchError::Unauthorized => write!(f, "Jeton refusé par GitHub"),
             FetchError::Network(_) => write!(f, "GitHub injoignable, nouvel essai automatique"),
-            FetchError::Api(_) => write!(f, "Réponse de GitHub illisible, nouvel essai automatique"),
+            FetchError::Api(_) => {
+                write!(f, "Réponse de GitHub illisible, nouvel essai automatique")
+            }
         }
     }
 }
@@ -192,7 +194,13 @@ mod tests {
                                  {"date":"2026-12-14","contributionCount":7,"contributionLevel":"THIRD_QUARTILE"}]}
         ]}}}}}"#;
         let response: GraphQlResponse = serde_json::from_str(payload).unwrap();
-        let weeks = response.data.unwrap().viewer.contributions_collection.contribution_calendar.weeks;
+        let weeks = response
+            .data
+            .unwrap()
+            .viewer
+            .contributions_collection
+            .contribution_calendar
+            .weeks;
         let day = &weeks[0].contribution_days[1];
         assert_eq!(day.date, NaiveDate::from_ymd_opt(2026, 12, 14).unwrap());
         assert_eq!(day.contribution_count, 7);

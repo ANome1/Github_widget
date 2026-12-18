@@ -10,9 +10,9 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, CombineRgn, CreateRectRgnIndirect, NULLREGION, RGN_DIFF, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
-    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
-    SRCCOPY, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CombineRgn, CreateCompatibleBitmap,
+    CreateCompatibleDC, CreateRectRgnIndirect, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
+    GetDIBits, NULLREGION, RGN_DIFF, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -99,7 +99,12 @@ pub fn run_helper(target: isize) {
         }
         if let Some((width, height, pixels)) = capture(hwnd) {
             let header = [(width as u32).to_le_bytes(), (height as u32).to_le_bytes()].concat();
-            if out.write_all(&header).and_then(|()| out.write_all(&pixels)).and_then(|()| out.flush()).is_err() {
+            if out
+                .write_all(&header)
+                .and_then(|()| out.write_all(&pixels))
+                .and_then(|()| out.flush())
+                .is_err()
+            {
                 return;
             }
         }
@@ -307,10 +312,22 @@ fn glass(width: usize, height: usize, bgra: &[u8]) -> ColorImage {
     ColorImage::new([w, h], pixels)
 }
 
-fn box_blur(src: &[[f32; 3]], w: usize, h: usize, radius: usize, horizontal: bool) -> Vec<[f32; 3]> {
+fn box_blur(
+    src: &[[f32; 3]],
+    w: usize,
+    h: usize,
+    radius: usize,
+    horizontal: bool,
+) -> Vec<[f32; 3]> {
     let mut out = vec![[0f32; 3]; w * h];
     let (len, lines) = if horizontal { (w, h) } else { (h, w) };
-    let at = |line: usize, i: usize| if horizontal { line * w + i } else { i * w + line };
+    let at = |line: usize, i: usize| {
+        if horizontal {
+            line * w + i
+        } else {
+            i * w + line
+        }
+    };
     for line in 0..lines {
         for i in 0..len {
             let from = i.saturating_sub(radius);

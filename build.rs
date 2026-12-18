@@ -18,7 +18,13 @@ fn main() {
         env::var("CARGO_PKG_VERSION_MINOR").unwrap(),
         env::var("CARGO_PKG_VERSION_PATCH").unwrap(),
     );
-    let rc_path = |name: &str| assets.join(name).display().to_string().replace('\\', "\\\\");
+    let rc_path = |name: &str| {
+        assets
+            .join(name)
+            .display()
+            .to_string()
+            .replace('\\', "\\\\")
+    };
 
     let script = format!(
         r#"#define RT_MANIFEST 24

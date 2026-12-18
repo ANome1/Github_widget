@@ -7,9 +7,9 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowDisplayAffinity,
-    SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-    WM_MOVING, WM_NCCALCSIZE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOVING,
+    WM_NCCALCSIZE, WM_WINDOWPOSCHANGING,
 };
 
 const SUBCLASS_ID: usize = 1;
@@ -28,7 +28,11 @@ pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool, magnet: boo
         }
     };
     set(hwnd, DWMWA_BORDER_COLOR as u32, DWMWA_COLOR_NONE);
-    set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, DWMWCP_DONOTROUND as u32);
+    set(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+        DWMWCP_DONOTROUND as u32,
+    );
     let no_frame = MARGINS {
         cxLeftWidth: 0,
         cxRightWidth: 0,
@@ -41,9 +45,16 @@ pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool, magnet: boo
     }
     magnet::mark(hwnd);
     subclass(hwnd, magnet);
-    let affinity = if hide_from_capture { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let affinity = if hide_from_capture {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
     if unsafe { SetWindowDisplayAffinity(hwnd, affinity) } == 0 {
-        journal::error("exclusion des captures refusée", std::io::Error::last_os_error());
+        journal::error(
+            "exclusion des captures refusée",
+            std::io::Error::last_os_error(),
+        );
     }
 }
 
@@ -72,6 +83,9 @@ unsafe extern "system" fn window_proc(
     if message == WM_MOVING && magnet != 0 {
         unsafe { magnet::moving(hwnd, lparam) };
         return 1;
+    }
+    if message == WM_WINDOWPOSCHANGING && magnet != 0 {
+        unsafe { magnet::resizing(hwnd, lparam) };
     }
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
