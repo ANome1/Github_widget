@@ -3,6 +3,7 @@
 mod app;
 mod autostart;
 mod backdrop;
+mod background;
 mod borderless;
 mod config;
 mod data;
