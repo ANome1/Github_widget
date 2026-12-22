@@ -25,16 +25,16 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 
-use crate::background::{Area, Background};
+use crate::background::{Area, Background, paths};
 use crate::journal;
 use crate::magnet;
 
 /// Une capture du fond toutes les 250 ms : le flou rend un rythme plus rapide invisible,
 /// et chaque image envoyée coûte un nouveau rendu du panneau.
 pub const REFRESH: Duration = Duration::from_millis(250);
-/// Écart moyen, sur 255, en dessous duquel une capture passe pour identique à la
-/// précédente et n'est pas envoyée : le widget ne se redessine pas pour rien.
-const UNCHANGED: u64 = 2;
+/// Écart, sur 255, en dessous duquel un pixel passe pour inchangé. Une image sans aucun
+/// pixel changé n'est pas envoyée : le widget ne se redessine pas pour rien.
+const UNCHANGED: u8 = 8;
 const IDLE: Duration = Duration::from_millis(500);
 /// Largeur de l'ombre que Windows dessine autour des fenêtres, à 100 % d'échelle.
 const SHADOW: i32 = 24;
@@ -108,6 +108,7 @@ pub fn run_helper(target: isize) {
     let mut out = std::io::stdout().lock();
     let mut previous: Option<(usize, usize, Vec<u8>)> = None;
     let mut background: Option<Background> = None;
+    let mut last_covers = Vec::new();
     while unsafe { IsWindow(hwnd) } != 0 {
         let Some(area) = visible_area(hwnd) else {
             std::thread::sleep(IDLE);
@@ -115,16 +116,21 @@ pub fn run_helper(target: isize) {
         };
         let background = background.get_or_insert_with(|| Background::new(area));
         background.move_to(area);
-        // Relevées avant et après la copie : une fenêtre qui bouge pendant ce temps est
-        // ignorée à ses deux places.
-        let mut covers = covers(hwnd, area);
-        if covers.iter().any(|cover| cover.contains(area)) {
+        let before = covers(hwnd, area);
+        if before.iter().any(|(_, cover)| cover.contains(area)) {
+            last_covers = before;
             std::thread::sleep(IDLE);
             continue;
         }
         if let Some(screen) = capture(area) {
-            covers.extend(self::covers(hwnd, area));
-            background.learn(&screen, &covers);
+            let after = covers(hwnd, area);
+            // L'écran montre une fenêtre avec un peu de retard, et encore un instant après
+            // sa fermeture : on ignore tout son trajet depuis la capture précédente.
+            let seen = [last_covers, before, after.clone()].concat();
+            background.learn(&screen, &paths(&seen));
+            last_covers = after;
+        } else {
+            last_covers = before;
         }
         let (width, height) = (area.width(), area.height());
         if let Some(pixels) = background.image()
@@ -157,8 +163,8 @@ fn visible_area(hwnd: HWND) -> Option<Area> {
         .filter(|area| area.width() > 0 && area.height() > 0)
 }
 
-/// Zones de `area` cachées par les fenêtres posées devant `hwnd`.
-fn covers(hwnd: HWND, area: Area) -> Vec<Area> {
+/// Fenêtres posées devant `hwnd` qui cachent une partie de `area`, avec leur place.
+fn covers(hwnd: HWND, area: Area) -> Vec<(isize, Area)> {
     let mut found = Vec::new();
     let mut above = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
     while !above.is_null() {
@@ -166,7 +172,7 @@ fn covers(hwnd: HWND, area: Area) -> Vec<Area> {
             && let Some(cover) = drawn_area(above)
             && cover.intersect(area).is_some()
         {
-            found.push(cover);
+            found.push((above as isize, cover));
         }
         above = unsafe { GetWindow(above, GW_HWNDPREV) };
     }
@@ -307,19 +313,13 @@ fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
     }
 }
 
-/// Deux captures de même taille sont-elles pareilles à l'œil, une fois floutées ? On
-/// compare un pixel sur 16, c'est assez pour un fond flouté et quasi gratuit.
+/// Deux images de même taille sont-elles pareilles à l'œil ? Chaque pixel compte : une
+/// moyenne laisserait en place un petit reste d'une fenêtre déjà partie.
 fn same(before: &[u8], after: &[u8]) -> bool {
-    let step = 16 * 4;
-    let mut total = 0u64;
-    let mut count = 0u64;
-    for i in (0..after.len().min(before.len())).step_by(step) {
-        for c in 0..3 {
-            total += u64::from(before[i + c].abs_diff(after[i + c]));
-        }
-        count += 3;
-    }
-    count == 0 || total / count < UNCHANGED
+    before
+        .iter()
+        .zip(after)
+        .all(|(b, a)| b.abs_diff(*a) <= UNCHANGED)
 }
 
 /// Copie de l'écran sur `area`, fenêtres de devant comprises ; `None` si Windows la refuse

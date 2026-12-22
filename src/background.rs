@@ -33,6 +33,16 @@ impl Area {
         self.intersect(other) == Some(other)
     }
 
+    /// Plus petite zone qui contient les deux.
+    fn hull(self, other: Self) -> Self {
+        Self {
+            left: self.left.min(other.left),
+            top: self.top.min(other.top),
+            right: self.right.max(other.right),
+            bottom: self.bottom.max(other.bottom),
+        }
+    }
+
     pub fn intersect(self, other: Self) -> Option<Self> {
         let both = Self {
             left: self.left.max(other.left),
@@ -42,6 +52,18 @@ impl Area {
         };
         (both.left < both.right && both.top < both.bottom).then_some(both)
     }
+}
+
+/// Zone balayée par chaque fenêtre entre ses places successives.
+pub fn paths(seen: &[(isize, Area)]) -> Vec<Area> {
+    let mut paths: Vec<(isize, Area)> = Vec::new();
+    for &(window, area) in seen {
+        match paths.iter_mut().find(|(known, _)| *known == window) {
+            Some((_, path)) => *path = path.hull(area),
+            None => paths.push((window, area)),
+        }
+    }
+    paths.into_iter().map(|(_, path)| path).collect()
 }
 
 /// Fond connu d'une zone de l'écran : un pixel BGRA par point, `None` s'il n'a encore
@@ -180,6 +202,15 @@ mod tests {
         background.learn(&screen, &[area(1, 0, 5, 4), area(0, 2, 6, 4)]);
         let row = [BLUE, BLUE, BLUE, RED, RED, RED].concat();
         assert_eq!(background.image().unwrap(), row.repeat(4));
+    }
+
+    #[test]
+    fn a_moving_window_covers_its_whole_path() {
+        let (a, b, other) = (area(0, 0, 10, 10), area(40, 5, 50, 15), area(7, 7, 9, 9));
+        assert_eq!(
+            paths(&[(1, a), (2, other), (1, b)]),
+            [area(0, 0, 50, 15), other]
+        );
     }
 
     #[test]
